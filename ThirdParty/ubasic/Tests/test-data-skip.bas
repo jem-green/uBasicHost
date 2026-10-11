@@ -1,0 +1,4 @@
+1 PRINT "start"
+2 DATA 100
+3 PRINT "end"
+4 END

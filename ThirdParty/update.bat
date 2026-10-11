@@ -1,11 +1,16 @@
 rmdir .\tracer\ /S /Q
 xcopy c:\source\git\cs.net\tracer\tracerlibrary\bin\debug\ .\tracer\ /S /Y
 
-rmdir .\ubasic-library
-xcopy C:\Users\jemgr\source\repos\uBasic\ .\ubasic\ /S /Y
-xcopy C:\Users\jemgr\source\repos\uBasic\ubasic.dll ..\ubasicconsole\ /S /Y
-xcopy C:\Users\jemgr\source\repos\uBasic\ubasic.dll ..\ubasicform\ /S /Y
-xcopy C:\Users\jemgr\source\repos\uBasic\ubasic.dll ..\ubasicapp\ /S /Y
+rmdir .\ubasic
+
+rem xcopy C:\SOURCE\GIT\c\ubasic_Integer\ .\ubasic\ /S /Y
+
+xcopy C:\SOURCE\GIT\c\ubasic_plus\ .\ubasic\ /S /Y
+
+xcopy .\ubasic\ubasic.dll ..\ubasicconsole\ /S /Y
+xcopy .\ubasic\ubasic.dll ..\ubasicform\ /S /Y
+xcopy .\ubasic\ubasic.dll ..\ubasicapp\ /S /Y
+xcopy .\ubasic\ubasic.dll ..\ubasiclibrary\ /S /Y
 
 rmdir .\display\ /S /Q
 xcopy c:\source\git\cs.net\display\displaylibrary\bin\debug\ .\display\ /S /Y

@@ -27,7 +27,13 @@
  * SUCH DAMAGE.
  *
  */
-
+ 
+ /*
+ * Modified to support simple string variables and functions by David Mitchell
+ * November 2008.
+ * Changes and additions are marked 'string additions' throughout
+ */
+ 
 #define DEBUG 0
 #define VERBOSE 0
 
@@ -45,7 +51,7 @@
 
 static char const *ptr, *nextptr, *startptr;
 
-#define MAX_NUMLEN 11  // Max 10 digits for uint32_t (4294967295) plus 1
+#define MAX_NUMLEN 32  // Max length for a double literal
 
 struct keyword_token {
   char *keyword;
@@ -55,6 +61,38 @@ struct keyword_token {
 static int current_token = TOKENIZER_ERROR;
 
 static const struct keyword_token keywords[] = {
+
+// new string-related statements and functions
+  {"LEFT$",                   TOKENIZER_LEFT$},
+  {"RIGHT$",                  TOKENIZER_RIGHT$},
+  {"MID$",                    TOKENIZER_MID$},
+  {"STR$",                    TOKENIZER_STR$},
+  {"CHR$",                    TOKENIZER_CHR$},
+  {"VAL",                     TOKENIZER_VAL},
+  {"LEN",                     TOKENIZER_LEN},
+  {"INSTR",                   TOKENIZER_INSTR},
+  {"ASC",                     TOKENIZER_ASC},
+// end of string additions
+// math functions
+  {"ABS",                     TOKENIZER_ABS},
+  {"INT",                     TOKENIZER_INT},
+  {"SGN",                     TOKENIZER_SGN},
+  {"SQR",                     TOKENIZER_SQR},
+  {"RND",                     TOKENIZER_RND},
+  {"SIN",                     TOKENIZER_SIN},
+  {"COS",                     TOKENIZER_COS},
+  {"TAN",                     TOKENIZER_TAN},
+  {"ATN",                     TOKENIZER_ATN},
+  {"EXP",                     TOKENIZER_EXP},
+  {"LOG",                     TOKENIZER_LOG},
+    {"DEF",                     TOKENIZER_DEF},
+    {"FN",                      TOKENIZER_FN},
+  {"AND",                     TOKENIZER_AND},
+  {"OR",                      TOKENIZER_OR},
+  {"MOD",                     TOKENIZER_MOD},
+// end of math functions
+ 
+
   {"LET", TOKENIZER_LET},
   {"PRINT", TOKENIZER_PRINT},
   {"IF", TOKENIZER_IF},
@@ -72,19 +110,31 @@ static const struct keyword_token keywords[] = {
   {"END", TOKENIZER_END},
   {"PUSH", TOKENIZER_PUSH},
   {"POP", TOKENIZER_POP},
+  {"RANDOMIZE", TOKENIZER_RANDOMIZE},
   {NULL, TOKENIZER_ERROR}
 };
 
 static const struct keyword_token tokens[] = {
-	{"TOKENIZER_ERROR",TOKENIZER_ERROR},
+  {"TOKENIZER_ERROR",TOKENIZER_ERROR},
 	{"TOKENIZER_ENDOFINPUT",TOKENIZER_ENDOFINPUT},
 	{"TOKENIZER_NUMBER",TOKENIZER_NUMBER},
 	{"TOKENIZER_STRING",TOKENIZER_STRING},
 	{"TOKENIZER_VARIABLE",TOKENIZER_VARIABLE},
+  {"TOKENIZER_LT",TOKENIZER_LT},
+  {"TOKENIZER_GT",TOKENIZER_GT},
+  {"TOKENIZER_EQ",TOKENIZER_EQ},
+  {"TOKENIZER_LTE",TOKENIZER_LTE},
+  {"TOKENIZER_GTE",TOKENIZER_GTE},
+  {"TOKENIZER_NE",TOKENIZER_NE},
+  {"TOKENIZER_LF",TOKENIZER_LF},
+  {"TOKENIZER_CR",TOKENIZER_CR},
+
+
 	{"TOKENIZER_LET",TOKENIZER_LET},
 	{"TOKENIZER_PRINT",TOKENIZER_PRINT},
 	{"TOKENIZER_IF",TOKENIZER_IF},
 	{"TOKENIZER_THEN",TOKENIZER_THEN},
+
 	{"TOKENIZER_FOR",TOKENIZER_FOR},
 	{"TOKENIZER_TO",TOKENIZER_TO},
 	{"TOKENIZER_NEXT",TOKENIZER_NEXT},
@@ -101,20 +151,34 @@ static const struct keyword_token tokens[] = {
 	{"TOKENIZER_SEMICOLON",TOKENIZER_SEMICOLON},
 	{"TOKENIZER_PLUS",TOKENIZER_PLUS},
 	{"TOKENIZER_MINUS",TOKENIZER_MINUS},
+	{"TOKENIZER_AND",TOKENIZER_AND},
+	{"TOKENIZER_OR",TOKENIZER_OR},
 	{"TOKENIZER_ASTR",TOKENIZER_ASTR},
 	{"TOKENIZER_SLASH",TOKENIZER_SLASH},
+	{"TOKENIZER_MOD",TOKENIZER_MOD},
 	{"TOKENIZER_HASH",TOKENIZER_HASH},
 	{"TOKENIZER_LEFTPAREN",TOKENIZER_LEFTPAREN},
 	{"TOKENIZER_RIGHTPAREN",TOKENIZER_RIGHTPAREN},
-	{"TOKENIZER_LT",TOKENIZER_LT},
-	{"TOKENIZER_GT",TOKENIZER_GT},
-	{"TOKENIZER_EQ",TOKENIZER_EQ},
-	{"TOKENIZER_LF",TOKENIZER_LF},
-	{"TOKENIZER_CR",TOKENIZER_CR}
+
+  {"TOKENIZER_STRINGVARIABLE",TOKENIZER_STRINGVARIABLE},
+  {"TOKENIZER_PRINT$", TOKENIZER_PRINT$},
+  {"TOKENIZER_LEFT$",TOKENIZER_LEFT$},
+  {"TOKENIZER_RIGHT$",TOKENIZER_RIGHT$},
+  {"TOKENIZER_MID$",TOKENIZER_MID$},
+  {"TOKENIZER_STR$",TOKENIZER_STR$},
+  {"TOKENIZER_CHR$",TOKENIZER_CHR$},
+  {"TOKENIZER_VAL",TOKENIZER_VAL},
+  {"TOKENIZER_LEN",TOKENIZER_LEN},
+  {"TOKENIZER_INSTR",TOKENIZER_INSTR},
+  {"TOKENIZER_ASC",TOKENIZER_ASC},
+    {"TOKENIZER_DEF",TOKENIZER_DEF},
+    {"TOKENIZER_FN",TOKENIZER_FN},
+  {"TOKENIZER_RANDOMIZE",TOKENIZER_RANDOMIZE},
+  {NULL, TOKENIZER_ERROR}
 };
 
 /*---------------------------------------------------------------------------*/
-static int singlechar(void) {
+static int singlechar(void){
   if(*ptr == '\n') {
     return TOKENIZER_LF;
   } else if(*ptr == ',') {
@@ -125,10 +189,16 @@ static int singlechar(void) {
     return TOKENIZER_PLUS;
   } else if(*ptr == '-') {
     return TOKENIZER_MINUS;
+  } else if(*ptr == '&') {
+    return TOKENIZER_AND;
+  } else if(*ptr == '|') {
+    return TOKENIZER_OR;
   } else if(*ptr == '*') {
     return TOKENIZER_ASTR;
   } else if(*ptr == '/') {
     return TOKENIZER_SLASH;
+  } else if(*ptr == '%') {
+    return TOKENIZER_MOD;
   } else if(*ptr == '(') {
     return TOKENIZER_LEFTPAREN;
   } else if(*ptr == '#') {
@@ -141,6 +211,8 @@ static int singlechar(void) {
     return TOKENIZER_GT;
   } else if(*ptr == '=') {
     return TOKENIZER_EQ;
+  } else if(*ptr == '^') {
+    return TOKENIZER_POWER;
   }
   return 0;
 }
@@ -160,23 +232,15 @@ static int get_next_token(void) {
     return TOKENIZER_ENDOFINPUT;
   }
 
-  if(isdigit(*ptr)) {
-    for(i = 0; i < MAX_NUMLEN; ++i) {
-      if(!isdigit(ptr[i])) {
-        if(i > 0) {
-          nextptr = ptr + i;
-          return TOKENIZER_NUMBER;
-        } else {
-          DEBUG_PRINTF("get_next_token: error due to too short number.\n");
-          return TOKENIZER_ERROR;
-        }
-      }
-      if(!isdigit(ptr[i])) {
-        DEBUG_PRINTF("get_next_token: error due to malformed number.\n");
-        return TOKENIZER_ERROR;
-      }
+  if(isdigit(*ptr) || (*ptr == '.' && isdigit(*(ptr+1)))) {
+    /* Use strtod to consume the full number including optional E/e exponent */
+    char *endp;
+    strtod(ptr, &endp);
+    if(endp > ptr) {
+      nextptr = endp;
+      return TOKENIZER_NUMBER;
     }
-    DEBUG_PRINTF("get_next_token: error due to too long number.\n");
+    DEBUG_PRINTF("get_next_token: error parsing number.\n");
     return TOKENIZER_ERROR;
   } else if(singlechar()) {
     nextptr = ptr + 1;
@@ -198,11 +262,59 @@ static int get_next_token(void) {
   }
 
   if(*ptr >= 'a' && *ptr <= 'z') {
+
+    /* Bare identifiers are single-letter variables (optionally $ or digit suffix).
+       Reject multi-letter lowercase identifiers like "fna" as syntax errors. */
+    if(*(ptr + 1) >= 'a' && *(ptr + 1) <= 'z') {
+      return TOKENIZER_ERROR;
+    }
+
+// string addition
+    if (*(ptr+1) == '$') {
+       nextptr = ptr + 2;
+	   return TOKENIZER_STRINGVARIABLE;
+	}
+// end of string addition
+
     nextptr = ptr + 1;
     return TOKENIZER_VARIABLE;
   }
 
   return TOKENIZER_ERROR;
+}
+
+/*---------------------------------------------------------------------------*/
+int tokenizer_stringlookahead(void) { 
+  // return 1 (true) if next 'defining' token is string not integer
+  char const *saveptr = ptr;
+  char const *savenextptr = nextptr;
+  int token = current_token;
+  int si = -1;
+  
+  while (si == -1) {
+     if (token == TOKENIZER_LF || token == TOKENIZER_ENDOFINPUT)
+	    si = 0;
+	 else if (token == TOKENIZER_NUMBER || token == TOKENIZER_VARIABLE)
+	    si = 0; // number or numeric var
+	 else if (token == TOKENIZER_PLUS)
+	    si = si;
+	 else if (token == TOKENIZER_STRING)
+	    si = 1;
+   else if (token == TOKENIZER_STRINGVARIABLE ||
+            token == TOKENIZER_PRINT$ ||
+            token == TOKENIZER_LEFT$ ||
+            token == TOKENIZER_RIGHT$ ||
+            token == TOKENIZER_MID$ ||
+            token == TOKENIZER_STR$ ||
+            token == TOKENIZER_CHR$)
+	    si = 1;
+   else
+      si = 0; // numeric function or any non-string token
+     token = get_next_token();   
+  }
+  ptr = saveptr;
+  nextptr = savenextptr;
+  return si; 
 }
 /*---------------------------------------------------------------------------*/
 void tokenizer_goto(const char *program) {
@@ -259,7 +371,7 @@ void tokenizer_skip(void) {
 /*---------------------------------------------------------------------------*/
 VARIABLE_TYPE tokenizer_num(void)
 {
-  return atoi(ptr);
+  return strtod(ptr, NULL);
 }
 /*---------------------------------------------------------------------------*/
 uint32_t tokenizer_linenum(void)

@@ -27,6 +27,13 @@
  * SUCH DAMAGE.
  *
  */
+  
+ /*
+ * Modified to support simple string variables and functions by David Mitchell
+ * November 2008.
+ * Changes and additions are marked 'string additions' throughout
+ */
+ 
 #ifndef __TOKENIZER_H__
 #define __TOKENIZER_H__
 
@@ -34,22 +41,23 @@
 #include "vartype.h"
 
 enum {
-  TOKENIZER_ERROR = 0,		// 0
-  TOKENIZER_ENDOFINPUT,		// 1
-  TOKENIZER_NUMBER,			// 2
-  TOKENIZER_STRING,			// 3
-  TOKENIZER_VARIABLE,		// 4
-  // All non-ASCII tokens start at 0x80
-  TOKENIZER_LT = 0x80,      // '<'
-  TOKENIZER_GT,             // '>'
-  TOKENIZER_EQ,             // '='
-  TOKENIZER_LTE,            // '<='
-  TOKENIZER_GTE,            // '>='
-  TOKENIZER_NE,             // '<>' or '!='
-  TOKENIZER_LF,             // '\n'
-  TOKENIZER_CR,             // '\r'
+  TOKENIZER_ERROR = 0,
+  TOKENIZER_ENDOFINPUT,
+  TOKENIZER_NUMBER,
+  TOKENIZER_STRING,
+  TOKENIZER_VARIABLE,
 
-  // Keyword and extended tokens (continue from above)
+  // All non-ASCII tokens start at 0x80
+  TOKENIZER_LT = 0x80,
+  TOKENIZER_GT,
+  TOKENIZER_EQ,
+  TOKENIZER_LTE,
+  TOKENIZER_GTE,
+  TOKENIZER_NE,
+  TOKENIZER_LF,
+  TOKENIZER_CR,
+
+  // Keyword and extended tokens
   TOKENIZER_LET,
   TOKENIZER_PRINT,
   TOKENIZER_IF,
@@ -70,11 +78,43 @@ enum {
   TOKENIZER_SEMICOLON,
   TOKENIZER_PLUS,
   TOKENIZER_MINUS,
+  TOKENIZER_ABS,
+  TOKENIZER_INT,
+  TOKENIZER_SGN,
+  TOKENIZER_SQR,
+  TOKENIZER_RND,
+  TOKENIZER_SIN,
+  TOKENIZER_COS,
+  TOKENIZER_TAN,
+  TOKENIZER_ATN,
+  TOKENIZER_EXP,
+  TOKENIZER_LOG,
+  TOKENIZER_DEF,
+  TOKENIZER_FN,
+  TOKENIZER_AND,
+  TOKENIZER_OR,
   TOKENIZER_ASTR,
   TOKENIZER_SLASH,
+  TOKENIZER_MOD,
   TOKENIZER_HASH,
   TOKENIZER_LEFTPAREN,
-  TOKENIZER_RIGHTPAREN
+  TOKENIZER_RIGHTPAREN,
+  TOKENIZER_POWER,
+
+  // string additions
+  TOKENIZER_STRINGVARIABLE,
+  TOKENIZER_PRINT$,
+  TOKENIZER_LEFT$,
+  TOKENIZER_RIGHT$,
+  TOKENIZER_MID$,
+  TOKENIZER_STR$,
+  TOKENIZER_CHR$,
+  TOKENIZER_VAL,
+  TOKENIZER_LEN,
+  TOKENIZER_INSTR,
+  TOKENIZER_ASC,
+  // end of string additions
+  TOKENIZER_RANDOMIZE
 };
 
 // Public
@@ -94,5 +134,9 @@ char const *tokenizer_pos(void);
 char const *tokenizer_start(void);
 char *tokenizer_token_name(int token);
 void tokenizer_skip(void);
+
+// string addition
+int tokenizer_stringlookahead(void);
+// end of string addition
 
 #endif /* __TOKENIZER_H__ */

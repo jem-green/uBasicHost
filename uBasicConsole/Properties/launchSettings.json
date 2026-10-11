@@ -2,7 +2,7 @@
   "profiles": {
     "uBasicConsole": {
       "commandName": "Project",
-      "commandLineArgs": "samples\\test.bas"
+      "commandLineArgs": "samples\\math.bas"
     }
   }
 }

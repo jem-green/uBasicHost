@@ -1,0 +1,7 @@
+10 DATA 100,200,300
+20 PRINT "Before READ"
+30 READ a,b,c
+40 PRINT "A=";a
+50 PRINT "B=";b
+60 PRINT "C=";c
+70 END

@@ -1,0 +1,8 @@
+10 REM RESTORE TEST
+20 READ a, b
+30 PRINT "First: A="; a; " B="; b
+40 RESTORE
+50 READ c, d
+60 PRINT "After RESTORE: C="; c; " D="; d
+70 DATA 100, 200
+80 END

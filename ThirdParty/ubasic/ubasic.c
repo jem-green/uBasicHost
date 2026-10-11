@@ -27,7 +27,21 @@
  * SUCH DAMAGE.
  *
  */
+ 
+ /*
+ * Modified to support simple string variables and functions by David Mitchell
+ * November 2008.
+ * Changes and additions are marked 'string additions' throughout
+ */
 
+  /*
+ * Modified to support floating point variables and math functions by Jeremy Green
+ * May 2026.
+ * Changes and additions are marked 'math additions' throughout
+ */
+
+
+ 
 #define DEBUG 0
 #define VERBOSE 0
 
@@ -37,6 +51,7 @@
 #define DEBUG_PRINTF(...)
 #endif
 
+
 #include "ubasic.h"
 #include "tokenizer.h"
 
@@ -44,6 +59,10 @@
 #include <stdlib.h> /* exit() */
 #include <string.h> /* strlen(), memcpy(), sprintf() */
 #include <stdint.h>
+/* math additions */
+#include <math.h>
+#include <time.h>
+/* end of math additions */
 
 // Probably private
 
@@ -52,6 +71,7 @@ typedef void (*poke_func)(VARIABLE_TYPE, VARIABLE_TYPE);
 static VARIABLE_TYPE expr(void);
 static void line_statement(void);
 static void statement(void);
+static void def_statement(void);
 static void index_free(void);
 static void reset_control_state(void);
 static VARIABLE_TYPE expr(void);
@@ -78,7 +98,29 @@ static int32_t *gosub_stack_mem = NULL;
 static for_state *for_stack = NULL;
 static VARIABLE_TYPE *variables_mem = NULL;
 static int32_t *push_depth_cell = NULL;
-static int32_t *push_stack_mem = NULL;
+static push_entry *push_stack_mem = NULL;
+
+typedef struct {
+  uint16_t param_var;      /* Parameter variable number (0..25) */
+  uint16_t expr_start;     /* Offset in program where expression starts */
+  uint16_t expr_end;       /* Offset in program where expression ends */
+  uint8_t defined;         /* 1 if function is defined */
+} fn_def_t;
+
+#define MAX_FN_DEFS 26
+static fn_def_t fn_table[MAX_FN_DEFS];
+
+// string additions
+static ubasic_string_state_t *string_state_mem = NULL;
+#define MAX_STRINGVARLEN UBASIC_STRING_VAR_MAXLEN
+#define MAX_BUFFERLEN    4000
+#if UBASIC_STRING_POOL_SIZE > MAX_BUFFERLEN
+#error UBASIC_STRING_POOL_SIZE must not exceed MAX_BUFFERLEN (str_pool_compact scratch)
+#endif
+static char stringbuffer[MAX_BUFFERLEN];
+static int freebufptr = 0;
+#define MAX_SVARNUM UBASIC_VARIABLE_COUNT
+// end of string additions
 
 struct line_index {
   uint32_t line_number;
@@ -89,11 +131,20 @@ struct line_index {
 struct line_index *line_index_head = NULL;
 struct line_index *line_index_current = NULL;
 
+
 static int ended;
 static uint32_t current_line_number;
 
+static VARIABLE_TYPE expr(void);
+static void line_statement(void);
+static void statement(void);
+
+static void randomize_statement(void);
+static void index_free(void);
+
 peek_func peek_function = NULL;
 poke_func poke_function = NULL;
+
 /* I/O function pointer */
 static void default_out_function(const char *message) {
   printf("%s", message);
@@ -104,6 +155,7 @@ put_func put_function = NULL;
 in_func in_function = NULL;
 get_func get_function = NULL;
 
+/* Error handling function pointers and state */
 static void default_error_function(const char *code, const char *description, uint32_t line) {
   if(line > 0) {
     fprintf(stderr, "%s %s on line %u\n", code, description, line);
@@ -117,13 +169,30 @@ static char last_error_code[3] = "";
 static const char *last_error_description = "";
 static uint32_t last_error_line = 0;
 
+// string additions
+static char nullstring[] = "\0"; 
+static void  var_init(void);
+static char* sexpr(void);
+static char* scpy(const char *);
+static char* sconcat(const char *, const char *);
+static char* sleft(const char *, int); 
+static char* sright(const char *,int);
+static char* smid(const char *, int, int);
+static char* sstr(VARIABLE_TYPE);
+static char* schr(int);
+static int sinstr(int, const char*, const char*);
+static ubasic_string_state_t *str_state(void);
+static char *str_pool_data(void);
+static void str_pool_compact(void);
+// end of string additions
 /*
  * Buffer passed to ubasic_init (see UBASIC_*_OFFSET in ubasic.h):
- *   gosub depth, for depth, gosub stack[], for stack[],
+ *   resume offset, gosub depth, for depth,
+ *   gosub stack[], for stack[], push depth, push stack[],
  *   then NUL-terminated program.
  */
 /*---------------------------------------------------------------------------*/
-//Public functions
+// Public functions
 /*---------------------------------------------------------------------------*/
 void ubasic_init(uint8_t *memory, uint32_t memory_bytes) {
   mem_base = memory;
@@ -134,9 +203,9 @@ void ubasic_init(uint8_t *memory, uint32_t memory_bytes) {
   gosub_stack_mem = (int32_t *)(memory + UBASIC_MEM_GOSUB_STACK_OFFSET);
   for_stack = (for_state *)(memory + UBASIC_MEM_FOR_STACK_OFFSET);
   push_depth_cell = (int32_t *)(memory + UBASIC_MEM_PUSH_DEPTH_OFFSET);
-  push_stack_mem = (int32_t *)(memory + UBASIC_MEM_PUSH_STACK_OFFSET);
+  push_stack_mem = (push_entry *)(memory + UBASIC_MEM_PUSH_STACK_OFFSET);
   
-  /* Don't initialize program_ptr or variables_mem - allows snapshot restore */
+  /* Don't initialize program_ptr, variables_mem, or string_state_mem - allows snapshot restore */
   #if VERBOSE
     DEBUG_PRINTF("ubasic_init: Base pointers set, ready for program load or snapshot restore.\n");
   #endif
@@ -174,6 +243,7 @@ static void reset_control_state(void) {
   if (push_depth_cell != NULL) {
     *push_depth_cell = 0;
   }
+  memset(fn_table, 0, sizeof(fn_table));
   last_error_code[0] = '\0';
   last_error_description = "";
   last_error_line = 0;
@@ -212,6 +282,8 @@ void ubasic_load_program(const char *program) {
   size_t len;
   size_t program_end;
   size_t variables_offset;
+  size_t string_state_offset;
+  size_t string_state_end;
 
   if (mem_base == NULL) {
     DEBUG_PRINTF("ubasic_load_program: call ubasic_init first.\n");
@@ -226,11 +298,14 @@ void ubasic_load_program(const char *program) {
   
   /* Variables placed immediately after program */
   variables_offset = program_end;
-
+  
+  /* String state placed after variables */
+  string_state_offset = variables_offset + UBASIC_VARIABLES_SIZE;
+  string_state_end = string_state_offset + UBASIC_STRING_STATE_SIZE;
   
   /* Check total memory needed */
   if (mem_capacity_bytes != 0) {
-    size_t total_needed = variables_offset + UBASIC_VARIABLES_SIZE + UBASIC_HEAP_BYTES;
+    size_t total_needed = string_state_end + UBASIC_HEAP_BYTES;
     if (total_needed > mem_capacity_bytes) {
       DEBUG_PRINTF("ubasic_load_program: insufficient memory.\n");
       return;
@@ -245,15 +320,29 @@ void ubasic_load_program(const char *program) {
   variables_mem = (VARIABLE_TYPE *)(mem_base + variables_offset);
   memset(variables_mem, 0, UBASIC_VARIABLE_COUNT * sizeof(VARIABLE_TYPE));
   
-  index_free();
+  /* Place string state after variables */
+  string_state_mem = (ubasic_string_state_t *)(mem_base + string_state_offset);
+  
+  /* Reset string pool - it grows DOWN from HIGH memory toward string_state_end */
+  string_state_mem->pool_base = (uint16_t)mem_capacity_bytes;  /* Start at top */
+  string_state_mem->pool_min = (uint16_t)string_state_end;     /* Can't grow below string state */
+  memset(string_state_mem->var_off, 0, sizeof(string_state_mem->var_off));
+  
   tokenizer_init(program_ptr);
   #if VERBOSE
     DEBUG_PRINTF("ubasic_load_program: Loaded %u bytes, variables at offset %zu.\n", (unsigned)len, variables_offset);
+    DEBUG_PRINTF("ubasic_load_program: String state at offset %zu.\n", string_state_offset);
+    DEBUG_PRINTF("ubasic_load_program: String pool space: %zu bytes.\n", 
+                 (size_t)(mem_capacity_bytes - string_state_end));
   #endif
 }
 /*---------------------------------------------------------------------------*/
 int ubasic_finished(void){
   return ended || tokenizer_finished();
+}
+/*---------------------------------------------------------------------------*/
+VARIABLE_TYPE ubasic_get_variable(int varnum){
+  return get_variable(varnum);
 }
 /*---------------------------------------------------------------------------*/
 void ubasic_run(void){
@@ -263,6 +352,11 @@ void ubasic_run(void){
     #endif
     return;
   }
+  // string additions: repack string pool in memory[], then discard expr temporaries
+  str_pool_compact();
+  freebufptr = 0;
+  // end of string additions
+
   line_statement();
 }
 /*---------------------------------------------------------------------------*/
@@ -315,22 +409,542 @@ static void accept(int token){
   tokenizer_next();
 }
 /*---------------------------------------------------------------------------*/
-static int varfactor(void){
-  int r;
-  DEBUG_PRINTF("varfactor: obtaining %d from variable %d.\n", get_variable(tokenizer_variable_num()), tokenizer_variable_num());
+// string additions
+/*---------------------------------------------------------------------------*/
+static ubasic_string_state_t *str_state(void) {
+  return string_state_mem;
+}
+
+static char *str_pool_data(void) {
+  /* String pool is in the dynamic region, accessed via absolute offsets */
+  return (char *)mem_base;
+}
+
+static void str_pool_compact(void) {
+  ubasic_string_state_t *h;
+  uint16_t old_off[UBASIC_VARIABLE_COUNT];
+  uint16_t old_base;
+  uint16_t string_state_offset;
+  uint16_t newpos;
+  int i;
+  size_t total_size;
+
+  if (mem_base == NULL) {
+    return;
+  }
+  h = str_state();
+  if (h == NULL) {
+    return;
+  }
+  
+  /* Calculate string state offset */
+  string_state_offset = (uint16_t)(mem_capacity_bytes - UBASIC_VARIABLES_SIZE - UBASIC_STRING_STATE_SIZE);
+  
+  /* Save old offsets and copy all active strings to scratch buffer */
+  memcpy(old_off, h->var_off, sizeof(old_off));
+  old_base = h->pool_base;
+  
+  /* Copy active string data to scratch buffer */
+  if (old_base < string_state_offset) {
+    size_t used = string_state_offset - old_base;
+    if (used > MAX_BUFFERLEN) {
+      ended = 1;
+      return;
+    }
+    memcpy(stringbuffer, mem_base + old_base, used);
+  }
+  
+  /* Repack strings from TOP down (just below string_state) */
+  newpos = string_state_offset;
+  
+  for (i = 0; i < UBASIC_VARIABLE_COUNT; i++) {
+    uint16_t o = old_off[i];
+    const char *src;
+    size_t len;
+
+    if (o == 0) {
+      h->var_off[i] = 0;
+      continue;
+    }
+    
+    /* Validate old offset */
+    if (o < old_base || o >= string_state_offset) {
+      h->var_off[i] = 0;
+      continue;
+    }
+    
+    /* Get string from scratch buffer */
+    src = stringbuffer + (o - old_base);
+    len = strlen(src);
+    if (len > (size_t)MAX_STRINGVARLEN) {
+      len = (size_t)MAX_STRINGVARLEN;
+    }
+    
+    /* Check if we have space (growing down from newpos) */
+    if (newpos < h->pool_min + len + 1) {
+      DEBUG_PRINTF("str_pool_compact: Out of memory during compaction.\n");
+      ended = 1;
+      return;
+    }
+    
+    /* Allocate downward */
+    newpos -= (uint16_t)(len + 1);
+    memcpy(mem_base + newpos, src, len);
+    mem_base[newpos + len] = '\0';
+    h->var_off[i] = newpos;
+  }
+  
+  h->pool_base = newpos;
+  
+  #if VERBOSE
+    DEBUG_PRINTF("str_pool_compact: Compacted strings, new base=%u, freed %u bytes.\n",
+                 (unsigned)newpos, (unsigned)(newpos - old_base));
+  #endif
+}
+
+static void var_init() {
+   int i;
+   ubasic_string_state_t *h;
+   size_t string_state_offset;
+
+   freebufptr = 0;
+   for (i=0; i<UBASIC_VARIABLE_COUNT; i++) 
+      set_variable(i, 0);
+   if (mem_base != NULL && mem_capacity_bytes > 0) {
+     h = str_state();
+     if (h != NULL) {
+       string_state_offset = mem_capacity_bytes - UBASIC_VARIABLES_SIZE - UBASIC_STRING_STATE_SIZE;
+       h->pool_base = (uint16_t)string_state_offset;
+       h->pool_min = UBASIC_MEM_PROGRAM_OFFSET + 1;
+       memset(h->var_off, 0, sizeof(h->var_off));
+     }
+   }
+}
+/*---------------------------------------------------------------------------*/
+static int string_space_check(int l) {
+   // returns true if not enough room for new string
+   int i;
+   i = ((MAX_BUFFERLEN - freebufptr) <= (l + 2)); // +2 to play it safe
+   if (i) {
+      ended = 1;
+   }
+   return i;
+}
+/*---------------------------------------------------------------------------*/
+static char* scpy(const char *s1) { // return a copy of s1
+   int bp = freebufptr;
+   int l;
+   l = strlen(s1);
+   if (string_space_check(l)) 
+      return nullstring;
+   strcpy(stringbuffer+bp, s1);
+   freebufptr = bp + l + 1;
+   return stringbuffer+bp;
+}
+/*---------------------------------------------------------------------------*/
+static char* sconcat(const char *s1, const char*s2) { // return the concatenation of s1 and s2
+   int bp = freebufptr;   
+   int rp = bp;
+   int l1, l2;
+   l1 = strlen(s1);
+   l2 = strlen(s2);
+   if (string_space_check(l1+l2))
+      return nullstring;
+   strcpy((stringbuffer+bp), s1);
+   bp += l1;
+   if (l1 == MAX_STRINGVARLEN) {
+      freebufptr = bp + 1;
+	  return (stringbuffer + rp); 
+   }
+   l2 = strlen(s2);
+   strcpy((stringbuffer+bp), s2);
+   if (l1 + l2 > MAX_STRINGVARLEN) {
+      l2 = MAX_STRINGVARLEN - l1;
+	  // truncate
+	  *(stringbuffer + bp + l2) = '\0';
+   }   
+   freebufptr = bp + l2 + 1;
+   return (stringbuffer+rp);   
+}
+/*---------------------------------------------------------------------------*/
+static char* sleft(const char *s1, int l) { // return the left l chars of s1
+   int bp = freebufptr;
+   int rp = bp;
+   int i;
+   if (l<1) 
+     return scpy(nullstring);
+   if (string_space_check(l))
+      return nullstring;
+   if (strlen(s1) <=l) {
+      return scpy(s1);
+   } else {
+      for (i=0; i<l; i++) {
+	     *(stringbuffer +bp) = *s1;
+		 bp++;
+		 s1++;
+	  }
+	  *(stringbuffer + bp) = '\0';
+	  freebufptr = bp+1;
+	
+   }
+   return stringbuffer + rp;
+}
+/*---------------------------------------------------------------------------*/
+static char* sright(const char *s1, int l) { // return the right l chars of s1
+   int bp = freebufptr;
+   int rp = bp;
+   int i, j;
+   j = strlen(s1);
+   if (l<1) 
+     return scpy(nullstring);
+   if (string_space_check(l))
+      return nullstring;
+   if (j <= l) {
+      return scpy(s1);
+   } else {
+      for (i=0; i<l; i++) {
+	     *(stringbuffer + bp) = *(s1 + j-l);
+		 bp++;
+		 s1++;
+	  }
+	  *(stringbuffer + bp) = '\0';
+	  freebufptr = bp+1;
+	
+   }
+   return stringbuffer + rp;
+}
+/*---------------------------------------------------------------------------*/
+static char* smid(const char *s1, int l1, int l2) { // return the l2 chars of s1 starting at offset l1
+   int bp = freebufptr;
+   int rp = bp;
+   int i, j;
+   j = strlen(s1);
+   if (l2<1 || l1>j) 
+      return scpy(nullstring);
+   if (string_space_check(l2))
+      return nullstring;
+   if (l2 > j-l1)
+     l2 = j-l1;
+   for (i=l1; i<l1+l2; i++) {
+      *(stringbuffer + bp) = *(s1 + l1 -1);
+      bp++;
+      s1++;
+   }
+   *(stringbuffer + bp) = '\0';
+   freebufptr = bp+1;
+   return stringbuffer + rp;
+}
+/*---------------------------------------------------------------------------*/
+static char* sstr(VARIABLE_TYPE j) { // return the value j as a string
+   int bp = freebufptr;
+   int rp = bp;
+   if (string_space_check(32))
+      return nullstring;
+   sprintf((stringbuffer+bp),"%g",j);
+   freebufptr = bp + strlen(stringbuffer+bp) + 1;
+   return stringbuffer + rp;
+}
+/*---------------------------------------------------------------------------*/
+static char* schr(int j) { // return the character whose ASCII code is j
+   int bp = freebufptr;
+   int rp = bp;
+   
+   if (string_space_check(1))
+      return nullstring;
+   sprintf((stringbuffer+bp),"%c",j);
+   
+   freebufptr = bp + 2;
+   return stringbuffer + rp;
+}
+/*---------------------------------------------------------------------------*/
+static int sinstr(int j, const char *s, const char *s1) { // return the position of s1 in s (or 0) 
+   char *p;
+   p = strstr(s+j, s1);
+   if (p == NULL)
+      return 0;
+   return (p - s + 1);
+}
+/*---------------------------------------------------------------------------*/
+static char* sfactor() { // string form of factor
+   char *r, *s;
+   int i, j;
+   switch(tokenizer_token()) {
+       case TOKENIZER_LEFTPAREN:
+	      accept(TOKENIZER_LEFTPAREN);
+		  r = sexpr();
+		  accept(TOKENIZER_RIGHTPAREN);
+		  break;
+	   case TOKENIZER_STRING:
+	      tokenizer_string(string, sizeof(string));
+		  r= scpy(string);
+  	      accept(TOKENIZER_STRING);
+	      break;
+ 	case TOKENIZER_LEFT$:
+	      accept(TOKENIZER_LEFT$);
+		  accept(TOKENIZER_LEFTPAREN);
+          s = sexpr();
+		  accept(TOKENIZER_COMMA);
+		  i = expr();
+		  r = sleft(s,i);
+		  accept(TOKENIZER_RIGHTPAREN);
+          break;
+	case TOKENIZER_RIGHT$:
+	      accept(TOKENIZER_RIGHT$);
+		  accept(TOKENIZER_LEFTPAREN);
+		  s = sexpr();
+		  accept(TOKENIZER_COMMA);
+		  i = expr();
+		  r = sright(s,i);
+		  accept(TOKENIZER_RIGHTPAREN);
+          break;
+	case TOKENIZER_MID$:
+	      accept(TOKENIZER_MID$);
+		  accept(TOKENIZER_LEFTPAREN);
+		  s = sexpr();
+		  accept(TOKENIZER_COMMA);
+		  i = expr();
+		  if (tokenizer_token() == TOKENIZER_COMMA) {
+		     accept(TOKENIZER_COMMA);
+			 j = expr();
+		  } else {
+		     j = 999; // ensure we get all of it
+		  }
+		  r = smid(s,i,j);
+		  accept(TOKENIZER_RIGHTPAREN);
+          break;
+    case TOKENIZER_STR$:
+	      accept(TOKENIZER_STR$);
+	      j = expr();
+		  r = sstr(j);
+	      break;
+	case TOKENIZER_CHR$:
+	     accept(TOKENIZER_CHR$);
+		 j = expr();
+		 if (j<0 || j>255)
+		    j = 0;
+		 r = schr(j);
+		 break;
+	default:	  
+		  r = get_stringvariable(tokenizer_variable_num());
+	      accept(TOKENIZER_STRINGVARIABLE);
+	}
+   return r;
+}
+/*---------------------------------------------------------------------------*/
+static char* sexpr(void) { // string form of expr
+   char *s1, *s2;
+   int op;
+   s1 = sfactor();
+   op = tokenizer_token();
+   DEBUG_PRINTF("sexpr s1= '%s' op= %d\n", s1, op);  
+   while(op == TOKENIZER_PLUS) {
+      tokenizer_next();
+	  s2 = sfactor();
+	  s1 = sconcat(s1,s2);
+	  op = tokenizer_token();
+   }
+   DEBUG_PRINTF("sexpr returning s1= '%s'\n", s1);  
+
+   return s1;
+}
+/*---------------------------------------------------------------------------*/
+static int slogexpr() { // string logical expression
+   char *s1, *s2;
+   int op;
+   int r = 0;
+   s1 = sexpr();
+   op = tokenizer_token();
+   tokenizer_next();
+   switch(op) {
+      case TOKENIZER_EQ:
+	     s2 = sexpr();
+	     r = (strcmp(s1,s2) == 0);
+		 break;
+   }
+   return r;
+}
+/*---------------------------------------------------------------------------*/
+// end of string additions
+/*---------------------------------------------------------------------------*/
+static VARIABLE_TYPE varfactor(void) {
+  VARIABLE_TYPE r;
+  DEBUG_PRINTF("varfactor: obtaining %g from variable %d.\n", get_variable(tokenizer_variable_num()), tokenizer_variable_num());
   r = get_variable(tokenizer_variable_num());
   accept(TOKENIZER_VARIABLE);
   return r;
 }
 /*---------------------------------------------------------------------------*/
-static int factor(void){
-  int r;
-
+static VARIABLE_TYPE factor(void) {
+  VARIABLE_TYPE r;
+ // string function additions
+  int j;
+  char *s, *s1;
+  
   DEBUG_PRINTF("factor: token '%s'.\n", tokenizer_token_name(tokenizer_token()));
   switch(tokenizer_token()) {
+     case TOKENIZER_LEN:
+      accept(TOKENIZER_LEN);
+      r = strlen(sexpr());
+      break;  
+    case TOKENIZER_VAL:
+     accept(TOKENIZER_VAL);
+     r = atoi(sexpr());
+	 break;
+   case TOKENIZER_ASC:
+    accept(TOKENIZER_ASC);
+	s = sexpr();
+	r = *s; 
+	break;
+   case TOKENIZER_INSTR:
+    accept(TOKENIZER_INSTR);
+	accept(TOKENIZER_LEFTPAREN);
+	j = 1;
+	if (tokenizer_token() == TOKENIZER_NUMBER) {
+	  j = tokenizer_num();
+	  accept(TOKENIZER_NUMBER);
+	  accept(TOKENIZER_COMMA);
+	} 
+	if (j <1)
+	   return 0;
+	s = sexpr();
+	accept(TOKENIZER_COMMA);
+	s1 = sexpr();
+	accept(TOKENIZER_RIGHTPAREN);
+	r = sinstr(j, s, s1);
+	break;	
+ // end of string additions
+ /* math additions */
+  case TOKENIZER_ABS:
+    accept(TOKENIZER_ABS);
+    accept(TOKENIZER_LEFTPAREN);
+    r = expr();
+    accept(TOKENIZER_RIGHTPAREN);
+    r = (r < 0) ? -r : r;
+    break;
+  case TOKENIZER_INT:
+    accept(TOKENIZER_INT);
+    accept(TOKENIZER_LEFTPAREN);
+    r = floor(expr());
+    accept(TOKENIZER_RIGHTPAREN);
+    break;
+  case TOKENIZER_SGN:
+    accept(TOKENIZER_SGN);
+    accept(TOKENIZER_LEFTPAREN);
+    r = expr();
+    accept(TOKENIZER_RIGHTPAREN);
+    r = (r > 0) ? 1 : ((r < 0) ? -1 : 0);
+    break;
+  case TOKENIZER_SQR:
+    accept(TOKENIZER_SQR);
+    accept(TOKENIZER_LEFTPAREN);
+    r = expr();
+    accept(TOKENIZER_RIGHTPAREN);
+    if(r < 0) {
+      runtime_error("DM", "SQR domain error", current_line_number);
+      return 0;
+    }
+    r = sqrt(r);
+    break;
+  case TOKENIZER_RND:
+    accept(TOKENIZER_RND);
+    accept(TOKENIZER_LEFTPAREN);
+    r = (rand() / (double)RAND_MAX) * expr();
+    accept(TOKENIZER_RIGHTPAREN);
+    break;
+  case TOKENIZER_SIN:
+    accept(TOKENIZER_SIN);
+    accept(TOKENIZER_LEFTPAREN);
+    r = sin(expr());
+    accept(TOKENIZER_RIGHTPAREN);
+    break;
+  case TOKENIZER_COS:
+    accept(TOKENIZER_COS);
+    accept(TOKENIZER_LEFTPAREN);
+    r = cos(expr());
+    accept(TOKENIZER_RIGHTPAREN);
+    break;
+  case TOKENIZER_TAN:
+    accept(TOKENIZER_TAN);
+    accept(TOKENIZER_LEFTPAREN);
+    r = tan(expr());
+    accept(TOKENIZER_RIGHTPAREN);
+    break;
+  case TOKENIZER_ATN:
+    accept(TOKENIZER_ATN);
+    accept(TOKENIZER_LEFTPAREN);
+    r = atan(expr());
+    accept(TOKENIZER_RIGHTPAREN);
+    break;
+  case TOKENIZER_EXP:
+    accept(TOKENIZER_EXP);
+    accept(TOKENIZER_LEFTPAREN);
+    r = exp(expr());
+    accept(TOKENIZER_RIGHTPAREN);
+    if(!isfinite(r)) {
+      runtime_error("OF", "EXP overflow", current_line_number);
+      return 0;
+    }
+    break;
+  case TOKENIZER_LOG:
+    accept(TOKENIZER_LOG);
+    accept(TOKENIZER_LEFTPAREN);
+    r = expr();
+    accept(TOKENIZER_RIGHTPAREN);
+    if(r <= 0) {
+      runtime_error("DM", "LOG domain error", current_line_number);
+      return 0;
+    }
+    r = log(r);
+    break;
+  case TOKENIZER_FN:
+    {
+      int func_index;
+      VARIABLE_TYPE arg_value;
+      VARIABLE_TYPE saved_param_value;
+      int var_num;
+      const char *saved_pos;
+      const char *fn_expr_start;
+
+      accept(TOKENIZER_FN);
+
+      if (tokenizer_token() != TOKENIZER_VARIABLE) {
+        runtime_error("TS", "Expected function name after FN", current_line_number);
+        return 0;
+      }
+
+      var_num = tokenizer_variable_num();
+      if (var_num < 0 || var_num >= MAX_FN_DEFS) {
+        runtime_error("TS", "Invalid FN function name", current_line_number);
+        return 0;
+      }
+      func_index = var_num;
+      accept(TOKENIZER_VARIABLE);
+
+      if (!fn_table[func_index].defined) {
+        runtime_error("TS", "FN function not defined", current_line_number);
+        return 0;
+      }
+
+      accept(TOKENIZER_LEFTPAREN);
+      arg_value = expr();
+      accept(TOKENIZER_RIGHTPAREN);
+
+      saved_param_value = get_variable(fn_table[func_index].param_var);
+      set_variable(fn_table[func_index].param_var, arg_value);
+
+      saved_pos = tokenizer_pos();
+      fn_expr_start = program_ptr + fn_table[func_index].expr_start;
+      tokenizer_goto(fn_expr_start);
+      r = expr();
+      set_variable(fn_table[func_index].param_var, saved_param_value);
+      tokenizer_goto(saved_pos);
+    }
+    break;
+  /* end of math additions */
+
   case TOKENIZER_NUMBER:
     r = tokenizer_num();
-    DEBUG_PRINTF("factor: number %d.\n", r);
+    DEBUG_PRINTF("factor: number %g.\n", r);
     accept(TOKENIZER_NUMBER);
     break;
   case TOKENIZER_LEFTPAREN:
@@ -342,42 +956,66 @@ static int factor(void){
     r = varfactor();
     break;
   }
-  DEBUG_PRINTF("term: %d.\n", r);
+  /* math additions */
+  /* Handle exponentiation (right-associative) */
+  if (tokenizer_token() == TOKENIZER_POWER) {
+    VARIABLE_TYPE rhs;
+    accept(TOKENIZER_POWER);
+    rhs = factor();
+    r = pow(r, rhs);
+    if(!isfinite(r)) {
+      runtime_error("DM", "POWER domain/overflow", current_line_number);
+      return 0;
+    }
+  }
+  /* end of math additions */
+  DEBUG_PRINTF("term: %g.\n", r);
   return r;
 }
 /*---------------------------------------------------------------------------*/
-static int term(void){
-  int f1, f2;
+static VARIABLE_TYPE term(void) {
+  VARIABLE_TYPE f1, f2;
   int op;
-
-  f1 = factor();
-  op = tokenizer_token();
-  DEBUG_PRINTF("term: token '%s'.\n", tokenizer_token_name(op));
-  while(op == TOKENIZER_ASTR ||
-       op == TOKENIZER_SLASH) {
-    tokenizer_next();
-    f2 = factor();
-    DEBUG_PRINTF("term: %d %d %d\n", f1, op, f2);
-    switch(op) {
-    case TOKENIZER_ASTR:
-      f1 = f1 * f2;
-      break;
-    case TOKENIZER_SLASH:
+  if (tokenizer_stringlookahead()) {
+    f1 = slogexpr();
+  } else {
+   f1 = factor();
+   op = tokenizer_token();
+   DEBUG_PRINTF("term: token '%s'.\n", tokenizer_token_name(op));
+   while(op == TOKENIZER_ASTR ||
+     op == TOKENIZER_SLASH ||
+     op == TOKENIZER_MOD) {
+     tokenizer_next();
+     f2 = factor();
+     DEBUG_PRINTF("term: %g %d %g\n", f1, op, f2);
+     switch(op) {
+       case TOKENIZER_ASTR:
+        f1 = f1 * f2;
+        break;
+       case TOKENIZER_SLASH:
       if(f2 == 0) {
         runtime_error("/0", "Division by zero", current_line_number);
         return 0;
       }
-      f1 = f1 / f2;
-      break;
-    }
-    op = tokenizer_token();
+        f1 = f1 / f2;
+        break;
+       case TOKENIZER_MOD:
+        if(f2 == 0) {
+          runtime_error("/0", "Modulo by zero", current_line_number);
+          return 0;
+        }
+        f1 = fmod(f1, f2);
+        break;
+     }
+     op = tokenizer_token();
+   }	 
   }
-  DEBUG_PRINTF("term: factor=%d.\n", f1);
+  DEBUG_PRINTF("term: factor=%g.\n", f1);
   return f1;
 }
 /*---------------------------------------------------------------------------*/
 static VARIABLE_TYPE expr(void){
-  int t1, t2;
+  VARIABLE_TYPE t1, t2;
   int op;
   int unary_minus = 0;
   
@@ -402,7 +1040,7 @@ static VARIABLE_TYPE expr(void){
        op == TOKENIZER_MINUS) {
     tokenizer_next();
     t2 = term();
-    DEBUG_PRINTF("expr: %d %d %d.\n", t1, op, t2);
+    DEBUG_PRINTF("expr: %g %d %g.\n", t1, op, t2);
     switch(op) {
     case TOKENIZER_PLUS:
       t1 = t1 + t2;
@@ -413,23 +1051,23 @@ static VARIABLE_TYPE expr(void){
     }
     op = tokenizer_token();
   }
-  DEBUG_PRINTF("expr: term=%d.\n", t1);
+  DEBUG_PRINTF("expr: term=%g.\n", t1);
   return t1;
 }
 /*---------------------------------------------------------------------------*/
 static int relation(void){
-  int r1, r2;
+  VARIABLE_TYPE r1, r2;
   int op;
 
   r1 = expr();
   op = tokenizer_token();
   DEBUG_PRINTF("relation: token %d.\n", op);
-  while(op == TOKENIZER_LT ||
-       op == TOKENIZER_GT ||
-       op == TOKENIZER_EQ) {
+  if(op == TOKENIZER_LT ||
+     op == TOKENIZER_GT ||
+     op == TOKENIZER_EQ) {
     tokenizer_next();
     r2 = expr();
-    DEBUG_PRINTF("relation: %d %d %d.\n", r1, op, r2);
+    DEBUG_PRINTF("relation: %g %d %g.\n", r1, op, r2);
     switch(op) {
     case TOKENIZER_LT:
       r1 = r1 < r2;
@@ -441,9 +1079,24 @@ static int relation(void){
       r1 = r1 == r2;
       break;
     }
+  }
+  op = tokenizer_token();
+  while(op == TOKENIZER_AND ||
+        op == TOKENIZER_OR) {
+    tokenizer_next();
+    r2 = relation();
+    DEBUG_PRINTF("relation: %g %d %g.\n", r1, op, r2);
+    switch(op) {
+    case TOKENIZER_AND:
+      r1 = r1 && r2;
+      break;
+    case TOKENIZER_OR:
+      r1 = r1 || r2;
+      break;
+    }
     op = tokenizer_token();
   }
-  DEBUG_PRINTF("relation: expr=%d.\n", r1);
+  DEBUG_PRINTF("relation: expr=%g.\n", r1);
   return r1;
 }
 /*---------------------------------------------------------------------------*/
@@ -563,30 +1216,52 @@ static void goto_statement(void) {
 }
 /*---------------------------------------------------------------------------*/
 static void print_statement(void) {
+  // string additions - buffer for complete line
   static char buf[128];
+  int buf_remain;
   buf[0]=0;
+  buf_remain = sizeof(buf) - 1;
+  // end of string additions
   accept(TOKENIZER_PRINT);
   DEBUG_PRINTF("print_statement: Loop.\n");
   do {
     if(tokenizer_token() == TOKENIZER_STRING) {
       tokenizer_string(string, sizeof(string));
-	  sprintf(buf+strlen(buf), "%s", string);
+      int used = snprintf(buf+strlen(buf), buf_remain, "%s", string);
+      buf_remain -= used;
       tokenizer_next();
     } else if(tokenizer_token() == TOKENIZER_COMMA) {
-      sprintf(buf+strlen(buf), "%s", " ");
+      int used = snprintf(buf+strlen(buf), buf_remain, "%s", " ");
+      buf_remain -= used;
       tokenizer_next();
     } else if(tokenizer_token() == TOKENIZER_SEMICOLON) {
       tokenizer_next();
     } else if(tokenizer_token() == TOKENIZER_VARIABLE ||
       tokenizer_token() == TOKENIZER_NUMBER) {
-      sprintf(buf+strlen(buf), "%d", expr());
-    } else if (tokenizer_token() == TOKENIZER_CR){
-      tokenizer_next();
+      int used = snprintf(buf+strlen(buf), buf_remain, "%g", expr());
+      buf_remain -= used;
+	} else if (tokenizer_token() == TOKENIZER_CR){
+		tokenizer_next();
     } else {
-      break;
+	  // string additions
+      if (tokenizer_stringlookahead()) {
+          int used = snprintf(buf+strlen(buf), buf_remain, "%s", sexpr());
+          buf_remain -= used;
+      } else {
+         int used = snprintf(buf+strlen(buf), buf_remain, "%g", expr());
+         buf_remain -= used;
+	  }
+    if (ended) {
+      return;
     }
+	  // end of string additions
+	  continue;
+    }
+  if (ended) {
+    return;
+  }
   } while(tokenizer_token() != TOKENIZER_LF &&
-      tokenizer_token() != TOKENIZER_ENDOFINPUT);
+	  tokenizer_token() != TOKENIZER_ENDOFINPUT);
   out_function(buf);
   out_function("\n");
   DEBUG_PRINTF("print_statement: End of print.\n");
@@ -621,21 +1296,30 @@ static void if_statement(void){
 }
 /*---------------------------------------------------------------------------*/
 static void let_statement(void){
+// string additions here
   int var;
-
-  var = tokenizer_variable_num();
-
-  accept(TOKENIZER_VARIABLE);
-  accept(TOKENIZER_EQ);
-  set_variable(var, expr());
-  #if VERBOSE
+  if (tokenizer_token() == TOKENIZER_VARIABLE) {
+     var = tokenizer_variable_num();
+     accept(TOKENIZER_VARIABLE);
+     accept(TOKENIZER_EQ);
+     set_variable(var, expr());
+	 #if VERBOSE
     DEBUG_PRINTF("let_statement: assign %d to %d.\n", get_variable(var), var);
-  #endif
-  accept(TOKENIZER_LF);
+     #endif
+	 accept(TOKENIZER_LF);
+  } else if (tokenizer_token() == TOKENIZER_STRINGVARIABLE) {
+     var = tokenizer_variable_num();
+	 accept(TOKENIZER_STRINGVARIABLE);
+     accept(TOKENIZER_EQ);
+	 set_stringvariable(var, sexpr());
+	 DEBUG_PRINTF("let_statement: string assign '%s' to %d\n", get_stringvariable(var), var);
+	 accept(TOKENIZER_LF);
 
+  }
+  // end of string additions
 }
 /*---------------------------------------------------------------------------*/
-static void gosub_statement(void){
+static void gosub_statement(void) {
   uint32_t target_line;
   uint32_t return_line;
   accept(TOKENIZER_GOSUB);
@@ -645,10 +1329,10 @@ static void gosub_statement(void){
   
   /* After LF, tokenizer is positioned at the next line number */
   return_line = tokenizer_linenum();
+  
   if(*gosub_depth_cell < UBASIC_MAX_GOSUB_STACK_DEPTH) {
     /* Push the return line into the gosub stack */
     gosub_push(return_line);
-
     jump_linenum(target_line);
   } else {
     runtime_error("GS", "GOSUB stack overflow", current_line_number);
@@ -736,6 +1420,61 @@ static void for_statement(void) {
   
 }
 /*---------------------------------------------------------------------------*/
+static void def_statement(void) {
+  int func_index;
+  int param_var;
+  const char *expr_start_ptr;
+  const char *expr_end_ptr;
+  uint16_t expr_start_offset;
+  uint16_t expr_end_offset;
+
+  accept(TOKENIZER_DEF);
+  accept(TOKENIZER_FN);
+
+  if (tokenizer_token() != TOKENIZER_VARIABLE) {
+    runtime_error("TS", "Expected function name in DEF FN", current_line_number);
+    return;
+  }
+  func_index = tokenizer_variable_num();
+  if (func_index < 0 || func_index >= MAX_FN_DEFS) {
+    runtime_error("TS", "Invalid DEF FN function name", current_line_number);
+    return;
+  }
+  accept(TOKENIZER_VARIABLE);
+
+  accept(TOKENIZER_LEFTPAREN);
+  if (tokenizer_token() != TOKENIZER_VARIABLE) {
+    runtime_error("TS", "Expected DEF FN parameter", current_line_number);
+    return;
+  }
+  param_var = tokenizer_variable_num();
+  if (param_var < 0 || param_var >= UBASIC_VARIABLE_COUNT) {
+    runtime_error("TS", "Invalid DEF FN parameter", current_line_number);
+    return;
+  }
+  accept(TOKENIZER_VARIABLE);
+  accept(TOKENIZER_RIGHTPAREN);
+  accept(TOKENIZER_EQ);
+
+  expr_start_ptr = tokenizer_pos();
+  while (tokenizer_token() != TOKENIZER_LF &&
+         tokenizer_token() != TOKENIZER_CR &&
+         tokenizer_token() != TOKENIZER_ENDOFINPUT) {
+    tokenizer_next();
+  }
+  expr_end_ptr = tokenizer_pos();
+
+  expr_start_offset = (uint16_t)(expr_start_ptr - program_ptr);
+  expr_end_offset = (uint16_t)(expr_end_ptr - program_ptr);
+
+  fn_table[func_index].param_var = (uint16_t)param_var;
+  fn_table[func_index].expr_start = expr_start_offset;
+  fn_table[func_index].expr_end = expr_end_offset;
+  fn_table[func_index].defined = 1;
+
+  accept(TOKENIZER_LF);
+}
+/*---------------------------------------------------------------------------*/
 static void peek_statement(void){
   VARIABLE_TYPE peek_addr;
   int var;
@@ -769,6 +1508,14 @@ static void end_statement(void)
   accept(TOKENIZER_END);
   DEBUG_PRINTF("end_statement: Ending program.\n");
   ended = 1;
+}
+/*---------------------------------------------------------------------------*/
+static void randomize_statement(void)
+{
+  accept(TOKENIZER_RANDOMIZE);
+  DEBUG_PRINTF("randomize_statement: Initializing random seed.\n");
+  srand((unsigned int)time(NULL));
+  accept(TOKENIZER_LF);
 }
 /*---------------------------------------------------------------------------*/
 static void statement(void){
@@ -807,16 +1554,25 @@ static void statement(void){
   case TOKENIZER_END:
     end_statement();
     break;
+  case TOKENIZER_RANDOMIZE:
+    randomize_statement();
+    break;
   case TOKENIZER_PUSH:
     push_statement();
     break;
   case TOKENIZER_POP:
     pop_statement();
     break;
+  case TOKENIZER_DEF:
+    def_statement();
+    break;
   case TOKENIZER_LET:
     accept(TOKENIZER_LET);
     /* Fall through. */
   case TOKENIZER_VARIABLE:
+  // string addition
+  case TOKENIZER_STRINGVARIABLE:
+  // end of string addition
     let_statement();
     break;
   case TOKENIZER_REM:
@@ -854,6 +1610,89 @@ static VARIABLE_TYPE get_variable(int varnum){
   }
   return 0;
 }
+/*---------------------------------------------------------------------------*/
+// string additions
+/*---------------------------------------------------------------------------*/
+void set_stringvariable(int svarnum, char *svalue) {
+  ubasic_string_state_t *h;
+  size_t len;
+  uint16_t need;
+  uint16_t new_base;
+
+  if (svalue == NULL || mem_base == NULL) {
+    return;
+  }
+  if (svarnum < 0 || svarnum >= MAX_SVARNUM) {
+    return;
+  }
+  h = str_state();
+  if (h == NULL) {
+    return;
+  }
+  
+  len = strlen(svalue);
+  if (len > (size_t)MAX_STRINGVARLEN) {
+    len = (size_t)MAX_STRINGVARLEN;
+  }
+  if (len == 0) {
+    h->var_off[svarnum] = 0;
+    return;
+  }
+  
+  need = (uint16_t)(len + 1);
+  
+  /* Check if we have space (growing downward from pool_base toward pool_min) */
+  if (h->pool_base < h->pool_min + need) {
+    DEBUG_PRINTF("set_stringvariable: Out of string memory (need %u bytes, have %u).\n",
+                 (unsigned)need, (unsigned)(h->pool_base - h->pool_min));
+    ended = 1;
+    return;
+  }
+  
+  /* Allocate downward */
+  new_base = h->pool_base - need;
+  memcpy(mem_base + new_base, svalue, len);
+  mem_base[new_base + len] = '\0';
+  h->var_off[svarnum] = new_base;  /* Store absolute offset */
+  h->pool_base = new_base;
+  
+  #if VERBOSE
+    DEBUG_PRINTF("set_stringvariable: Assigned '%s' to var %d at offset %u.\n", 
+                 svalue, svarnum, (unsigned)new_base);
+  #endif
+}
+/*---------------------------------------------------------------------------*/
+char *get_stringvariable(int varnum) {
+  ubasic_string_state_t *h;
+  uint16_t o;
+  size_t string_state_offset;
+
+  if (varnum < 0 || varnum >= MAX_SVARNUM || mem_base == NULL) {
+    return scpy(nullstring);
+  }
+  h = str_state();
+  if (h == NULL) {
+    return scpy(nullstring);
+  }
+  
+  o = h->var_off[varnum];
+  if (o == 0) {
+    /* Return empty string at pool_base (position 0 of pool_data) */
+    return (char *)mem_base;  /* Points to empty string at offset 0 */
+  }
+  
+  /* Validate offset is within pool bounds */
+  string_state_offset = mem_capacity_bytes - UBASIC_VARIABLES_SIZE - UBASIC_STRING_STATE_SIZE;
+  if (o < h->pool_min || o >= string_state_offset) {
+    DEBUG_PRINTF("get_stringvariable: Invalid offset %u for var %d.\n", (unsigned)o, varnum);
+    return scpy(nullstring);
+  }
+  
+  return (char *)(mem_base + o);
+}
+
+/*---------------------------------------------------------------------------*/
+// end of string additions
 /*---------------------------------------------------------------------------*/
 static uint32_t gosub_pop(void) {
   int32_t ptr = *gosub_depth_cell;
@@ -905,13 +1744,22 @@ static for_state for_pop(void) {
 /*---------------------------------------------------------------------------*/
 static void push_statement(void) {
   int32_t depth;
-  VARIABLE_TYPE value;
+  push_entry entry;
   accept(TOKENIZER_PUSH);
-  value = expr();
+  if (tokenizer_stringlookahead()) {
+    entry.type = 1;
+    entry.ival = 0;
+    strncpy(entry.sval, sexpr(), UBASIC_PUSH_STRING_LEN);
+    entry.sval[UBASIC_PUSH_STRING_LEN] = '\0';
+  } else {
+    entry.type = 0;
+    entry.ival = expr();
+    entry.sval[0] = '\0';
+  }
   if(ended) return;
   depth = *push_depth_cell;
   if(depth < UBASIC_MAX_PUSH_STACK_DEPTH) {
-    push_stack_mem[depth++] = (int32_t)value;
+    push_stack_mem[depth++] = entry;
     *push_depth_cell = depth;
   } else {
     runtime_error("PS", "PUSH stack overflow", current_line_number);
@@ -923,14 +1771,34 @@ static void push_statement(void) {
 static void pop_statement(void) {
   int32_t depth;
   int varnum;
+  int is_string;
   accept(TOKENIZER_POP);
   varnum = tokenizer_variable_num();
-  accept(TOKENIZER_VARIABLE);
+  if (tokenizer_token() == TOKENIZER_STRINGVARIABLE) {
+    is_string = 1;
+    accept(TOKENIZER_STRINGVARIABLE);
+  } else {
+    is_string = 0;
+    accept(TOKENIZER_VARIABLE);
+  }
   if(ended) return;
   depth = *push_depth_cell;
   if(depth > 0) {
-    set_variable(varnum, (VARIABLE_TYPE)push_stack_mem[--depth]);
+    push_entry entry = push_stack_mem[--depth];
     *push_depth_cell = depth;
+    if (is_string) {
+      if (entry.type != 1) {
+        runtime_error("PT", "POP type mismatch", current_line_number);
+        return;
+      }
+      set_stringvariable(varnum, entry.sval);
+    } else {
+      if (entry.type != 0) {
+        runtime_error("PT", "POP type mismatch", current_line_number);
+        return;
+      }
+      set_variable(varnum, entry.ival);
+    }
   } else {
     runtime_error("PS", "POP stack underflow", current_line_number);
     return;

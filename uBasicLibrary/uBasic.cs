@@ -12,13 +12,13 @@ namespace uBasicLibrary
     public class uBasic : IInterpreter, IDisposable
     {
         [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
-        public static extern void ubasic_run();
-
-        [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
         public static extern void ubasic_init(byte[] memory, UInt32 size);
 
         [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
         public static extern void ubasic_reset();
+
+        [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
+        public static extern void ubasic_run();
 
         [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
         public static extern int ubasic_finished();
@@ -29,13 +29,20 @@ namespace uBasicLibrary
         [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
         public static extern void ubasic_resume();
 
+        // Define the delegate type for the callback function
+
+
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         public delegate void CallbackDelegate(string valueStr);
 
         [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
-        public static extern void ubasic_callback(IntPtr cb);
+        public static extern void ubasic_set_out_function(IntPtr cb);
 
         private CallbackDelegate _callerDelegate;
+
+
+
+
         private IDefaultIO _defaultIO = null;
         private bool _ended = false;
         private byte[] _program;
@@ -57,9 +64,12 @@ namespace uBasicLibrary
             _ended = false;
 
             // Assign the delegate to the instance field
-            _callerDelegate = new CallbackDelegate(MyCallback);
+            _callerDelegate = new CallbackDelegate(FromUbasic);
             IntPtr ptr = Marshal.GetFunctionPointerForDelegate(_callerDelegate);
-            ubasic_callback(ptr);
+            ubasic_set_out_function(ptr);
+
+
+
         }
         #endregion
 
@@ -179,8 +189,9 @@ namespace uBasicLibrary
             throw new Exception(message);
         }
 
-        private void MyCallback(string valueStr)
+        private void FromUbasic(string valueStr)
         {
+            //ubasic_set_out_function
             _defaultIO.Out(valueStr);
         }
 
