@@ -66,6 +66,8 @@ namespace uBasicApp
 
             InitializeComponent();
 
+            _matrix = new KeyboardMapper();
+
             // Initialise the display
 
             _width = 32;
@@ -594,7 +596,7 @@ namespace uBasicApp
                         _mtd.Set(0, row + 1);
                     }
 
-                    // At this stage the buffer would be sent to a command processor
+                    _displayIO.Input = _lineBuffer + "\r\n";
 
                     _lineBuffer = "";
 

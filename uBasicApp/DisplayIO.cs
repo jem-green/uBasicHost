@@ -229,12 +229,17 @@ namespace uBasicApp
 
         public char Get()
         {
-            char value = '\0';
-            if (_input.Length > 0)
+            lock (_lockObject)
             {
-                value = (char)_input.Substring(_input.Length - 1, 1)[0];
+                if (_input.Length == 0)
+                {
+                    return '\0';
+                }
+
+                char value = _input[0];
+                _input = _input.Substring(1);
+                return value;
             }
-            return (value);
         }
 
         public string In()
@@ -242,25 +247,25 @@ namespace uBasicApp
             string value = "";
             do
             {
-                while (_input.Length == 0)
-                {
-                    // Need a method to abort waiting for input
-                    System.Threading.Thread.Sleep(250); // Loop until input is entered.
-                }
-                int pos = 0;
                 lock (_lockObject)
                 {
-                    pos = _input.IndexOf('\n');
-                    if (pos < 0)
-                    {
-                        pos = _input.IndexOf('\r');
-                    }
+                    int pos = _input.IndexOfAny(new[] { '\r', '\n' });
                     if (pos > -1)
                     {
-                        // read the input to the first \n or \r then trim the remaining
                         value = _input.Substring(0, pos);
-                        _input = _input.Substring(pos + 1, _input.Length - pos - 1);
+                        int removeLength = pos + 1;
+                        if (_input[pos] == '\r' && removeLength < _input.Length && _input[removeLength] == '\n')
+                        {
+                            removeLength++;
+                        }
+
+                        _input = _input.Substring(removeLength);
                     }
+                }
+
+                if (value.Length == 0)
+                {
+                    System.Threading.Thread.Sleep(25);
                 }
             }
             while (value.Length == 0);

@@ -8,10 +8,19 @@
     ".NETCoreApp,Version=v6.0": {
       "DisplayLibrary/1.0.0": {
         "dependencies": {
+          "GraphicLibrary": "1.0.0",
           "ColourLibrary": "1.0.0.0"
         },
         "runtime": {
           "DisplayLibrary.dll": {}
+        }
+      },
+      "GraphicLibrary/1.0.0": {
+        "runtime": {
+          "GraphicLibrary.dll": {
+            "assemblyVersion": "0.0.0.0",
+            "fileVersion": "0.0.0.0"
+          }
         }
       },
       "ColourLibrary/1.0.0.0": {
@@ -26,6 +35,11 @@
   },
   "libraries": {
     "DisplayLibrary/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "GraphicLibrary/1.0.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
