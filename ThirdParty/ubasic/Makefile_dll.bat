@@ -1,1 +1,1 @@
-cl /BUILD_DLL /LD ubasic.c tokenizer.c
+cl /D BUILD_DLL /LD ubasic.c tokenizer.c

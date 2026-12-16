@@ -18,7 +18,7 @@ namespace uBasicApp
         #region Fields
 
         // Prepare Basic
-        static IDefaultIO _displayIO = null;
+        static DisplayIO _displayIO = null;
         IInterpreter _basic = null;
         int _pos = 0;
         bool _stopped = true;
@@ -90,13 +90,15 @@ namespace uBasicApp
 
             _displayIO = new DisplayIO();
             _displayIO.TextReceived += new EventHandler<TextEventArgs>(OnMessageReceived);
+            _displayIO.InputRequested += DisplayIO_InputRequested;
+            _displayIO.InputReceived += DisplayIO_InputReceived;
 
             // Initialise the delegate
             this.updateTextDelegate = new UpdateTextDelegate(this.UpdateText);
 
             // Fit the picturebox to the form
 
-            consolePictureBox.Select();
+            consolePictureBox.TabStop = true;
 
             // Fix the form size
 
@@ -274,10 +276,40 @@ namespace uBasicApp
             }
         }
 
+        private void DisplayIO_InputRequested(object sender, EventArgs e)
+        {
+            SetExecutionStatus("Waiting for input");
+        }
+
+        private void DisplayIO_InputReceived(object sender, EventArgs e)
+        {
+            if (!_stopped && !_paused)
+            {
+                SetExecutionStatus("Running");
+            }
+        }
+
+        private void SetExecutionStatus(string status)
+        {
+            if (IsDisposed || !IsHandleCreated)
+            {
+                return;
+            }
+
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action<string>(SetExecutionStatus), status);
+                return;
+            }
+
+            executionStatusLabel.Text = status;
+        }
+
         private void Run()
         {
             try
             {
+                SetExecutionStatus("Running");
                 do
                 {
                     if (!_stopped && !_paused)
@@ -285,10 +317,14 @@ namespace uBasicApp
                         _basic.Run();
                     }
                 } while (!_basic.IsFinished() && !_stopped);
+                bool completed = _basic.IsFinished();
                 _stopped = true;
+                SetExecutionStatus(completed ? "Completed" : "Stopped");
             }
             catch (Exception e)
             {
+                _stopped = true;
+                SetExecutionStatus("Error");
                 TraceInternal.TraceVerbose(e.ToString());
             }
         }
@@ -404,6 +440,8 @@ namespace uBasicApp
         private void ConsoleForm_Load(object sender, EventArgs e)
         {
             Debug.WriteLine("In ConsoleForm_Load()");
+
+            consolePictureBox.Focus();
 
             Settings.Default.Upgrade();
 
@@ -658,7 +696,7 @@ namespace uBasicApp
             int vbit = _mtd.Font.Vertical;
             _mtd.Scale = _scale;
             _mtd.Aspect = _aspect;
-            int height = 39 + this.MainMenuStrip.Height;    // Must be some fixed elements to the form
+            int height = 39 + this.MainMenuStrip.Height + executionStatusStrip.Height;
             int width = 16;                                 // Must have some fixed element to the form (8 pixels each side)
             if (_aspect > 1)
             {
@@ -679,6 +717,7 @@ namespace uBasicApp
 
         private void ConsolePiciureBox_Click(object sender, EventArgs e)
         {
+            consolePictureBox.Focus();
             this.consolePictureBox.Invalidate();
         }
 
@@ -688,6 +727,7 @@ namespace uBasicApp
             {
                 _basic.Stop();
                 _stopped = true;
+                SetExecutionStatus("Stopped");
             }
         }
 
@@ -697,11 +737,9 @@ namespace uBasicApp
             {
                 _basic.Reset();
                 _stopped = false;
-                Run();
-                if (_workerThread != null && _workerThread.IsAlive)
-                {
-                    _workerThread.Join(1000);
-                }
+                _paused = false;
+                _workerThread = new Thread(new ThreadStart(Run));
+                _workerThread.Start();
             }
         }
 
@@ -868,6 +906,7 @@ namespace uBasicApp
         private void pauseToolStripMenuItem_Click(object sender, EventArgs e)
         {
             _paused = true;
+            SetExecutionStatus("Paused");
         }
 
         /// <summary>
@@ -949,6 +988,7 @@ namespace uBasicApp
         private void resumeToolStripMenuItem_Click(object sender, EventArgs e)
         {
             _paused = false;
+            SetExecutionStatus("Running");
         }
     }
 }

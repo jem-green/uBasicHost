@@ -48,6 +48,10 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <None Remove="ubasic.dll" />
+    <None Include="..\ThirdParty\ubasic\ubasic.dll" Link="ubasic.dll">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
     <None Update="IBM_VGA_8x8.bin">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
@@ -62,9 +66,6 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
     <None Update="Samples\test.bas">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </None>
-    <None Update="ubasic.dll">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
   </ItemGroup>

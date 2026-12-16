@@ -28,7 +28,7 @@
  *
  */
  
- #define BUILD_DLL
+ //#define BUILD_DLL
  
  /*
  * Modified to support simple string variables and functions by David Mitchell

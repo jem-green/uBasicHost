@@ -12,6 +12,8 @@ namespace uBasicApp
         /// Occurs when the uBasic receives a message.
         /// </summary>
         public event EventHandler<TextEventArgs> TextReceived;
+        public event EventHandler InputRequested;
+        public event EventHandler InputReceived;
 
         /// <summary>
         /// Handles the actual event
@@ -137,6 +139,7 @@ namespace uBasicApp
                 {
                     _input = _input + value;
                 }
+                InputReceived?.Invoke(this, EventArgs.Empty);
             }
         }
 
@@ -245,6 +248,7 @@ namespace uBasicApp
         public string In()
         {
             string value = "";
+            InputRequested?.Invoke(this, EventArgs.Empty);
             do
             {
                 lock (_lockObject)

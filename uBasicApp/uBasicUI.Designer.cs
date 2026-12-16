@@ -54,6 +54,8 @@ namespace uBasicApp
             fontToolStripMenuItem = new ToolStripMenuItem();
             colorToolStripMenuItem = new ToolStripMenuItem();
             consolePictureBox = new PictureBox();
+            executionStatusStrip = new StatusStrip();
+            executionStatusLabel = new ToolStripStatusLabel();
             consoleMenuStrip.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)consolePictureBox).BeginInit();
             SuspendLayout();
@@ -189,10 +191,25 @@ namespace uBasicApp
             consolePictureBox.Name = "consolePictureBox";
             consolePictureBox.Size = new Size(866, 683);
             consolePictureBox.TabIndex = 2;
-            consolePictureBox.TabStop = false;
+            consolePictureBox.TabStop = true;
             consolePictureBox.Click += ConsolePiciureBox_Click;
             consolePictureBox.Paint += ConsolePictureBox_Paint;
             consolePictureBox.PreviewKeyDown += ConsolePictureBox_PreviewKeyDown;
+            // 
+            // executionStatusStrip
+            // 
+            executionStatusStrip.Items.AddRange(new ToolStripItem[] { executionStatusLabel });
+            executionStatusStrip.Dock = DockStyle.Bottom;
+            executionStatusStrip.Location = new Point(0, 683);
+            executionStatusStrip.Name = "executionStatusStrip";
+            executionStatusStrip.Size = new Size(866, 44);
+            executionStatusStrip.TabIndex = 3;
+            // 
+            // executionStatusLabel
+            // 
+            executionStatusLabel.Name = "executionStatusLabel";
+            executionStatusLabel.Size = new Size(92, 32);
+            executionStatusLabel.Text = "Stopped";
             // 
             // uBasicUI
             // 
@@ -200,6 +217,7 @@ namespace uBasicApp
             AutoScaleMode = AutoScaleMode.Font;
             ClientSize = new Size(866, 727);
             Controls.Add(consolePictureBox);
+            Controls.Add(executionStatusStrip);
             Controls.Add(consoleMenuStrip);
             Icon = (Icon)resources.GetObject("$this.Icon");
             MainMenuStrip = consoleMenuStrip;
@@ -236,6 +254,8 @@ namespace uBasicApp
         private ToolStripMenuItem loadToolStripMenuItem;
         private ToolStripMenuItem pauseToolStripMenuItem;
         private ToolStripMenuItem resumeToolStripMenuItem;
+        private StatusStrip executionStatusStrip;
+        private ToolStripStatusLabel executionStatusLabel;
     }
 }
 

@@ -748,32 +748,8 @@ static char* sfactor() { // string form of factor
 		 r = schr(j);
 		 break;
 	default:
-	      {
-	        int var = tokenizer_variable_num();
-	        uint16_t idx1 = 0, idx2 = 0, idx3 = 0;
-	        accept(TOKENIZER_STRINGVARIABLE);
-	        
-	        /* Check for array indexing */
-	        if (tokenizer_token() == TOKENIZER_LEFTPAREN) {
-	          accept(TOKENIZER_LEFTPAREN);
-	          idx1 = (uint16_t)expr();
-	          
-	          if (tokenizer_token() == TOKENIZER_COMMA) {
-	            accept(TOKENIZER_COMMA);
-	            idx2 = (uint16_t)expr();
-	            
-	            if (tokenizer_token() == TOKENIZER_COMMA) {
-	              accept(TOKENIZER_COMMA);
-	              idx3 = (uint16_t)expr();
-	            }
-	          }
-	          
-	          accept(TOKENIZER_RIGHTPAREN);
-	          r = get_stringarray_element(var, idx1, idx2, idx3);
-	        } else {
-	          r = get_stringvariable(var);
-	        }
-	      }
+		  r = get_stringvariable(tokenizer_variable_num());
+	      accept(TOKENIZER_STRINGVARIABLE);
 	      break;
 	}
    return r;
@@ -817,31 +793,8 @@ static int slogexpr() { // string logical expression
 static VARIABLE_TYPE varfactor(void) {
   VARIABLE_TYPE r;
   DEBUG_PRINTF("varfactor: obtaining %g from variable %d.\n", get_variable(tokenizer_variable_num()), tokenizer_variable_num());
-  uint16_t idx1 = 0, idx2 = 0, idx3 = 0;
   r = get_variable(tokenizer_variable_num());
   accept(TOKENIZER_VARIABLE);
-  
-  /* Check for array indexing */
-  if (tokenizer_token() == TOKENIZER_LEFTPAREN) {
-    accept(TOKENIZER_LEFTPAREN);
-    idx1 = (uint16_t)expr();
-    
-    if (tokenizer_token() == TOKENIZER_COMMA) {
-      accept(TOKENIZER_COMMA);
-      idx2 = (uint16_t)expr();
-      
-      if (tokenizer_token() == TOKENIZER_COMMA) {
-        accept(TOKENIZER_COMMA);
-        idx3 = (uint16_t)expr();
-      }
-    }
-    
-    accept(TOKENIZER_RIGHTPAREN);
-    r = get_array_element(var, idx1, idx2, idx3);
-  } else {
-    r = get_variable(var);
-  }
-  
   return r;
 }
 /*---------------------------------------------------------------------------*/
@@ -1658,8 +1611,6 @@ static void read_statement(void){
   const char *saved_pos;
   const char *data_pos;
   int var;
-  uint16_t idx1 = 0, idx2 = 0, idx3 = 0;
-  int is_array = 0;
   int is_string = 0;
   VARIABLE_TYPE value;
   char str_value[MAX_STRINGLEN];
@@ -1670,7 +1621,6 @@ static void read_statement(void){
   
   /* Loop through variables to read */
   do {
-    is_array = 0;
     is_string = 0;
     found_data = 0;
     
@@ -1679,44 +1629,16 @@ static void read_statement(void){
       is_string = 1;
       var = tokenizer_variable_num();
       accept(TOKENIZER_STRINGVARIABLE);
-      
-      /* Check for string array indexing */
-      if (tokenizer_token() == TOKENIZER_LEFTPAREN) {
-        is_array = 1;
-        accept(TOKENIZER_LEFTPAREN);
-        idx1 = (uint16_t)expr();
-        if (tokenizer_token() == TOKENIZER_COMMA) {
-          accept(TOKENIZER_COMMA);
-          idx2 = (uint16_t)expr();
-          if (tokenizer_token() == TOKENIZER_COMMA) {
-            accept(TOKENIZER_COMMA);
-            idx3 = (uint16_t)expr();
-          }
-        }
-        accept(TOKENIZER_RIGHTPAREN);
-      }
     } else if (tokenizer_token() == TOKENIZER_VARIABLE) {
       var = tokenizer_variable_num();
       accept(TOKENIZER_VARIABLE);
-      
-      /* Check for array indexing */
-      if (tokenizer_token() == TOKENIZER_LEFTPAREN) {
-        is_array = 1;
-        accept(TOKENIZER_LEFTPAREN);
-        idx1 = (uint16_t)expr();
-        if (tokenizer_token() == TOKENIZER_COMMA) {
-          accept(TOKENIZER_COMMA);
-          idx2 = (uint16_t)expr();
-          if (tokenizer_token() == TOKENIZER_COMMA) {
-            accept(TOKENIZER_COMMA);
-            idx3 = (uint16_t)expr();
-          }
-        }
-        accept(TOKENIZER_RIGHTPAREN);
-      }
     } else {
       DEBUG_PRINTF("read_statement: Expected variable\n");
       exit(1);
+    }
+    if (tokenizer_token() == TOKENIZER_LEFTPAREN) {
+      runtime_error("TS", "Array variables are unsupported", current_line_number);
+      return;
     }
     
     /* Save current tokenizer position */
@@ -1783,13 +1705,9 @@ static void read_statement(void){
         exit(1);
       }
       
-      /* Assign to string variable or array */
+      /* Assign to string variable */
       DEBUG_PRINTF("read_statement: Setting string var %d to '%s'\n", var, str_value);
-      //if (is_array) {
-      //  set_stringarray_element(var, idx1, idx2, idx3, str_value);
-      //} else {
-        set_stringvariable(var, str_value);
-      //}
+      set_stringvariable(var, str_value);
     } else {
       /* Read numeric value */
       if (tokenizer_token() == TOKENIZER_NUMBER) {
@@ -1809,11 +1727,7 @@ static void read_statement(void){
       }
       
       /* Assign to numeric variable */
-      //if (is_array) {
-      //  set_array_element(var, idx1, idx2, idx3, value);
-      //} else {
-        set_variable(var, value);
-      //}
+      set_variable(var, value);
     }
     
     /* Update data_ptr_cell offset to current position (after the value we just read) */
@@ -2072,200 +1986,6 @@ static void randomize_statement(void)
   accept(TOKENIZER_LF);
 }
 /*---------------------------------------------------------------------------*/
-static void dim_statement(void) {
-  int var;
-  uint16_t var_id;
-  var_desc_t *v;
-  uint16_t dim1, dim2 = 1, dim3 = 1;
-  uint16_t total_elements;
-  uint16_t data_bytes;
-  uint16_t desc_offset, data_offset;
-  array_desc_t *arr_desc;
-  string_array_desc_t *strarr_desc;
-  VARIABLE_TYPE *arr_data;
-  uint16_t *strarr_data;
-  uint16_t i;
-  int is_string = 0;
-  
-  accept(TOKENIZER_DIM);
-  
-  /* Check if string or numeric variable */
-  if (tokenizer_token() == TOKENIZER_STRINGVARIABLE) {
-    is_string = 1;
-    var = tokenizer_variable_num();
-    if (!varnum_is_valid(var)) {
-      DEBUG_PRINTF("dim_statement: Invalid string variable index.\n");
-      ended = 1;
-      return;
-    }
-    var_id = (uint16_t)var;
-    accept(TOKENIZER_STRINGVARIABLE);
-  } else if (tokenizer_token() == TOKENIZER_VARIABLE) {
-    var = tokenizer_variable_num();
-    if (!varnum_is_valid(var)) {
-      DEBUG_PRINTF("dim_statement: Invalid variable index.\n");
-      ended = 1;
-      return;
-    }
-    var_id = (uint16_t)var;
-    accept(TOKENIZER_VARIABLE);
-  } else {
-    DEBUG_PRINTF("dim_statement: Expected variable name.\n");
-    ended = 1;
-    return;
-  }
-  
-  accept(TOKENIZER_LEFTPAREN);
-  
-  /* Parse dimensions */
-  dim1 = (uint16_t)expr();
-  
-  if (tokenizer_token() == TOKENIZER_COMMA) {
-    accept(TOKENIZER_COMMA);
-    dim2 = (uint16_t)expr();
-    
-    if (tokenizer_token() == TOKENIZER_COMMA) {
-      accept(TOKENIZER_COMMA);
-      dim3 = (uint16_t)expr();
-    }
-  }
-  
-  accept(TOKENIZER_RIGHTPAREN);
-  accept(TOKENIZER_LF);
-  
-  /* Validate dimensions */
-  if (dim1 == 0 || dim2 == 0 || dim3 == 0) {
-    DEBUG_PRINTF("dim_statement: Invalid dimension (zero).\n");
-    ended = 1;
-    return;
-  }
-  
-  /* Calculate total size - allocate N+1 elements so both 0..N and 1..N are valid */
-  total_elements = (dim1 + 1) * (dim2 + (dim2 > 1 ? 1 : 0)) * (dim3 + (dim3 > 1 ? 1 : 0));
-  
-  if (is_string) {
-    /* String array - stores offsets (uint16_t) */
-    data_bytes = total_elements * sizeof(uint16_t);
-    
-    #if VERBOSE
-      DEBUG_PRINTF("dim_statement: DIM id=%u$(%u", (unsigned)var_id, (unsigned)dim1);
-      if (dim2 > 1) DEBUG_PRINTF(",%u", (unsigned)dim2);
-      if (dim3 > 1) DEBUG_PRINTF(",%u", (unsigned)dim3);
-      DEBUG_PRINTF(") = %u elements, %u bytes\n", 
-                   (unsigned)total_elements, (unsigned)data_bytes);
-    #endif
-    
-    /* Create string array variable */
-    v = find_or_create_variable(var_id, VARTYPE_STRING_ARRAY);
-    if (v == NULL) {
-      DEBUG_PRINTF("dim_statement: Failed to create string array variable.\n");
-      ended = 1;
-      return;
-    }
-    if (v->strarr_offset != 0) {
-      DEBUG_PRINTF("dim_statement: String array already dimensioned.\n");
-      ended = 1;
-      return;
-    }
-    
-    /* Allocate string array descriptor */
-    desc_offset = heap_alloc(sizeof(string_array_desc_t));
-    if (desc_offset == 0) {
-      DEBUG_PRINTF("dim_statement: Out of memory for string array descriptor.\n");
-      ended = 1;
-      return;
-    }
-    v->strarr_offset = desc_offset;
-    
-    /* Allocate array data (offsets) */
-    data_offset = heap_alloc(data_bytes);
-    if (data_offset == 0) {
-      DEBUG_PRINTF("dim_statement: Out of memory for string array data.\n");
-      ended = 1;
-      return;
-    }
-    
-    /* Initialize string array descriptor */
-    strarr_desc = (string_array_desc_t *)(mem_base + desc_offset);
-    strarr_desc->data_offset = data_offset;
-    strarr_desc->dimensions = (dim2 > 1) ? ((dim3 > 1) ? 3 : 2) : 1;
-    strarr_desc->dim_size[0] = dim1;
-    strarr_desc->dim_size[1] = dim2;
-    strarr_desc->dim_size[2] = dim3;
-    
-    /* Initialize array data to zero (null string offsets) */
-    strarr_data = (uint16_t *)(mem_base + data_offset);
-    for (i = 0; i < total_elements; i++) {
-      strarr_data[i] = 0;
-    }
-    
-    #if VERBOSE
-      DEBUG_PRINTF("dim_statement: String array descriptor at %u, data at %u\n",
-                   (unsigned)desc_offset, (unsigned)data_offset);
-    #endif
-  } else {
-    /* Numeric array - stores values */
-    data_bytes = total_elements * sizeof(VARIABLE_TYPE);
-    
-    #if VERBOSE
-      DEBUG_PRINTF("dim_statement: DIM id=%u(%u", (unsigned)var_id, (unsigned)dim1);
-      if (dim2 > 1) DEBUG_PRINTF(",%u", (unsigned)dim2);
-      if (dim3 > 1) DEBUG_PRINTF(",%u", (unsigned)dim3);
-      DEBUG_PRINTF(") = %u elements, %u bytes\n", 
-                   (unsigned)total_elements, (unsigned)data_bytes);
-    #endif
-    
-    /* Create array variable */
-    v = find_or_create_variable(var_id, VARTYPE_ARRAY);
-    if (v == NULL) {
-      DEBUG_PRINTF("dim_statement: Failed to create variable.\n");
-      ended = 1;
-      return;
-    }
-    if (v->arr_offset != 0) {
-      DEBUG_PRINTF("dim_statement: Array already dimensioned.\n");
-      ended = 1;
-      return;
-    }
-    
-    /* Allocate array descriptor */
-    desc_offset = heap_alloc(sizeof(array_desc_t));
-    if (desc_offset == 0) {
-      DEBUG_PRINTF("dim_statement: Out of memory for array descriptor.\n");
-      ended = 1;
-      return;
-    }
-    v->arr_offset = desc_offset;
-    
-    /* Allocate array data */
-    data_offset = heap_alloc(data_bytes);
-    if (data_offset == 0) {
-      DEBUG_PRINTF("dim_statement: Out of memory for array data.\n");
-      ended = 1;
-      return;
-    }
-    
-    /* Initialize array descriptor */
-    arr_desc = (array_desc_t *)(mem_base + desc_offset);
-    arr_desc->data_offset = data_offset;
-    arr_desc->dimensions = (dim2 > 1) ? ((dim3 > 1) ? 3 : 2) : 1;
-    arr_desc->dim_size[0] = dim1;
-    arr_desc->dim_size[1] = dim2;
-    arr_desc->dim_size[2] = dim3;
-    
-    /* Initialize array data to zero */
-    arr_data = (VARIABLE_TYPE *)(mem_base + data_offset);
-    for (i = 0; i < total_elements; i++) {
-      arr_data[i] = 0;
-    }
-    
-    #if VERBOSE
-      DEBUG_PRINTF("dim_statement: Array descriptor at %u, data at %u\n",
-                   (unsigned)desc_offset, (unsigned)data_offset);
-    #endif
-  }
-}
-/*---------------------------------------------------------------------------*/
 static void statement(void){
   int token;
 
@@ -2277,9 +1997,6 @@ static void statement(void){
     break;
   case TOKENIZER_INPUT:
     input_statement();
-    break;
-  case TOKENIZER_DIM:
-    dim_statement();
     break;
   case TOKENIZER_IF:
     if_statement();
@@ -2575,6 +2292,18 @@ static void pop_statement(void) {
 /*---------------------------------------------------------------------------*/
 void ubasic_set_out_function(out_func func) {
   out_function = func;
+}
+/*---------------------------------------------------------------------------*/
+void ubasic_set_put_function(put_func func) {
+  put_function = func != NULL ? func : default_put_function;
+}
+/*---------------------------------------------------------------------------*/
+void ubasic_set_in_function(in_func func) {
+  in_function = func != NULL ? func : default_in_function;
+}
+/*---------------------------------------------------------------------------*/
+void ubasic_set_get_function(get_func func) {
+  get_function = func != NULL ? func : default_get_function;
 }
 /*---------------------------------------------------------------------------*/
 void ubasic_set_error_function(err_func func) {

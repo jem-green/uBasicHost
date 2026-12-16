@@ -35,10 +35,43 @@ namespace uBasicLibrary
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         public delegate void CallbackDelegate(string valueStr);
 
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void InputCallbackDelegate(
+            [Out, MarshalAs(UnmanagedType.LPStr)] StringBuilder buffer,
+            UIntPtr maxLength);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate byte GetCallbackDelegate();
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void PutCallbackDelegate(byte character);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate void ErrorCallbackDelegate(
+            [MarshalAs(UnmanagedType.LPStr)] string code,
+            [MarshalAs(UnmanagedType.LPStr)] string description,
+            UInt32 line);
+
         [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
         public static extern void ubasic_set_out_function(IntPtr cb);
 
+        [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void ubasic_set_in_function(IntPtr cb);
+
+        [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void ubasic_set_get_function(IntPtr cb);
+
+        [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void ubasic_set_put_function(IntPtr cb);
+
+        [DllImport("ubasic.dll", CallingConvention = CallingConvention.Cdecl)]
+        private static extern void ubasic_set_error_function(IntPtr cb);
+
         private CallbackDelegate _callerDelegate;
+        private InputCallbackDelegate _inputDelegate;
+        private GetCallbackDelegate _getDelegate;
+        private PutCallbackDelegate _putDelegate;
+        private ErrorCallbackDelegate _errorDelegate;
 
 
 
@@ -67,6 +100,18 @@ namespace uBasicLibrary
             _callerDelegate = new CallbackDelegate(FromUbasic);
             IntPtr ptr = Marshal.GetFunctionPointerForDelegate(_callerDelegate);
             ubasic_set_out_function(ptr);
+
+            _inputDelegate = new InputCallbackDelegate(ToUbasic);
+            ubasic_set_in_function(Marshal.GetFunctionPointerForDelegate(_inputDelegate));
+
+            _getDelegate = new GetCallbackDelegate(GetFromUbasic);
+            ubasic_set_get_function(Marshal.GetFunctionPointerForDelegate(_getDelegate));
+
+            _putDelegate = new PutCallbackDelegate(PutFromUbasic);
+            ubasic_set_put_function(Marshal.GetFunctionPointerForDelegate(_putDelegate));
+
+            _errorDelegate = new ErrorCallbackDelegate(ErrorFromUbasic);
+            ubasic_set_error_function(Marshal.GetFunctionPointerForDelegate(_errorDelegate));
 
 
 
@@ -193,6 +238,43 @@ namespace uBasicLibrary
         {
             //ubasic_set_out_function
             _defaultIO.Out(valueStr);
+        }
+
+        private void ToUbasic(StringBuilder buffer, UIntPtr maxLength)
+        {
+            if (buffer == null || maxLength == UIntPtr.Zero)
+            {
+                return;
+            }
+
+            string value = _defaultIO.In();
+            int capacity = checked((int)maxLength.ToUInt64()) - 1;
+            if (capacity <= 0)
+            {
+                return;
+            }
+
+            buffer.Clear();
+            buffer.Append(value, 0, Math.Min(value.Length, capacity - 1));
+            if (buffer.Length < capacity)
+            {
+                buffer.Append('\n');
+            }
+        }
+
+        private byte GetFromUbasic()
+        {
+            return (byte)_defaultIO.Get();
+        }
+
+        private void PutFromUbasic(byte character)
+        {
+            _defaultIO.Put((char)character);
+        }
+
+        private void ErrorFromUbasic(string code, string description, UInt32 line)
+        {
+            _defaultIO.Error($"{code} {description} on line {line}");
         }
 
         // IDisposable to free pinned handle
