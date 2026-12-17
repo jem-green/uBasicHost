@@ -13,6 +13,8 @@ namespace uBasicForm
         /// </summary>
         public event EventHandler<TextEventArgs> TextReceived;
 
+        public event EventHandler InputRequested;
+
         /// <summary>
         /// Handles the actual event
         /// </summary>
@@ -20,6 +22,17 @@ namespace uBasicForm
         protected virtual void OnTextReceived(TextEventArgs e)
         {
             EventHandler<TextEventArgs> handler = TextReceived;
+            if (handler != null)
+                handler(this, e);
+        }
+
+        /// <summary>
+        /// Notifies that there is input required
+        /// </summary>
+        /// <param name="e"></param>
+        protected virtual void OnInputRequested(EventArgs e)
+        {
+            EventHandler handler = InputRequested;
             if (handler != null)
                 handler(this, e);
         }

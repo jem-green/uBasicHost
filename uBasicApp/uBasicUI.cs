@@ -32,12 +32,7 @@ namespace uBasicApp
         int _width = 32;
         int _scale = 1;
         int _aspect = 1;
-
-
-        // Declare a delegate used to communicate with the UI thread
-        public delegate void UpdateTextDelegate();
-        private UpdateTextDelegate updateTextDelegate = null;
-
+      
         // Declare our worker thread
         private Thread _workerThread = null;
 
@@ -58,11 +53,21 @@ namespace uBasicApp
         string _lineBuffer = "";
 
         #endregion
+
+        #region Delegates
+
+
+        // Declare a delegate used to communicate with the UI thread
+        public delegate void UpdateTextDelegate();
+        private UpdateTextDelegate updateTextDelegate = null;
+
+        #endregion
+
         #region Constructor
 
         public uBasicUI(string path, string name)
         {
-            Debug.WriteLine("In ConsoleApp()");
+            Debug.WriteLine("In uBasicUI()");
 
             InitializeComponent();
 
@@ -91,7 +96,6 @@ namespace uBasicApp
             _displayIO = new DisplayIO();
             _displayIO.TextReceived += new EventHandler<TextEventArgs>(OnMessageReceived);
             _displayIO.InputRequested += DisplayIO_InputRequested;
-            _displayIO.InputReceived += DisplayIO_InputReceived;
 
             // Initialise the delegate
             this.updateTextDelegate = new UpdateTextDelegate(this.UpdateText);
@@ -153,7 +157,7 @@ namespace uBasicApp
                     TraceInternal.TraceError(e1.ToString());
                 }
             }
-            Debug.WriteLine("Out ConsoleApp()");
+            Debug.WriteLine("Out uBasicUI()");
         }
 
         #endregion
@@ -281,14 +285,6 @@ namespace uBasicApp
             SetExecutionStatus("Waiting for input");
         }
 
-        private void DisplayIO_InputReceived(object sender, EventArgs e)
-        {
-            if (!_stopped && !_paused)
-            {
-                SetExecutionStatus("Running");
-            }
-        }
-
         private void SetExecutionStatus(string status)
         {
             if (IsDisposed || !IsHandleCreated)
@@ -303,10 +299,13 @@ namespace uBasicApp
             }
 
             executionStatusLabel.Text = status;
+
         }
 
         private void Run()
         {
+            Debug.WriteLine("In uBasicUI.Run()");
+
             try
             {
                 SetExecutionStatus("Running");
@@ -327,12 +326,14 @@ namespace uBasicApp
                 SetExecutionStatus("Error");
                 TraceInternal.TraceVerbose(e.ToString());
             }
+
+            Debug.WriteLine("Out uBasicUI.Run()");
         }
 
 
         private void FileOpenMenuItem_Click(object sender, EventArgs e)
         {
-            Debug.WriteLine("In FileOpenMenuItem_Click()");
+            Debug.WriteLine("In uBasicUI.FileOpenMenuItem_Click()");
 
             string path = "";
             string filename = "";
@@ -410,12 +411,12 @@ namespace uBasicApp
                     TraceInternal.TraceError(e1.ToString());
                 }
             }
-            Debug.WriteLine("Out FileOpenMenuItem_Click()");
+            Debug.WriteLine("Out uBasicUI.FileOpenMenuItem_Click()");
         }
 
         private void FormatFontMenuItem_Click(object sender, EventArgs e)
         {
-            Debug.WriteLine("In FormatFontMenuItem_Click()");
+            Debug.WriteLine("In uBasicUI.FormatFontMenuItem_Click()");
             //FontDialog fontDialog = new FontDialog
             //{
             //    Font = consoleTextBox.Font,
@@ -434,12 +435,12 @@ namespace uBasicApp
             //    // Save settings
             //    Settings.Default.Save();
             //}
-            Debug.WriteLine("Out FormatFontMenuItem_Click()");
+            Debug.WriteLine("Out uBasicUI.FormatFontMenuItem_Click()");
         }
 
         private void ConsoleForm_Load(object sender, EventArgs e)
         {
-            Debug.WriteLine("In ConsoleForm_Load()");
+            Debug.WriteLine("In uBasicUI.ConsoleForm_Load()");
 
             consolePictureBox.Focus();
 
@@ -484,13 +485,13 @@ namespace uBasicApp
                 //this.consoleTextBox.BackColor = Settings.Default.ConsoleColor;
             }
 
-            Debug.WriteLine("Out ConsoleForm_Load()");
+            Debug.WriteLine("Out uBasicUI.ConsoleForm_Load()");
 
         }
 
         private void ConsoleForm_FormClosing(object sender, FormClosingEventArgs e)
         {
-            Debug.WriteLine("In ConsoleForm_FormClosing()");
+            Debug.WriteLine("In uBasicUI.ConsoleForm_FormClosing()");
 
             if (_stopped == false)
             {
@@ -533,18 +534,18 @@ namespace uBasicApp
             // Upgrade settings
             Settings.Default.Reload();
 
-            Debug.WriteLine("Out ConsoleForm_FormClosing()");
+            Debug.WriteLine("Out uBasicUI.ConsoleForm_FormClosing()");
         }
 
         private void FileExitMenuItem_Click(object sender, EventArgs e)
         {
-            Debug.WriteLine("Out FileExitMenuItem_Click()");
+            Debug.WriteLine("In uBasicUI.FileExitMenuItem_Click()");
             this.Close();
         }
 
         private void FormatColorMenuItem_Click(object sender, EventArgs e)
         {
-            Debug.WriteLine("In FileExitMenuItem_Click()");
+            Debug.WriteLine("In uBasicUI.FormatColorMenuItem_Click()");
             ColorDialog colorDialog = new ColorDialog
             {
                 //Color = _mtd.BackgroundColour.ToUInt32()
@@ -556,12 +557,12 @@ namespace uBasicApp
                 _mtd.BackgroundColour = new SolidColour(0, 0, 0);                // Black background
                 Properties.Settings.Default.ConsoleColor = color;
             }
-            Debug.WriteLine("Out FileExitMenuItem_Click()");
+            Debug.WriteLine("Out uBasicUI.FormatColorMenuItem_Click()");
         }
 
         private void LoadFileList()
         {
-            Debug.WriteLine("In LoadFileList()");
+            Debug.WriteLine("In uBasicUI.LoadFileList()");
             TraceInternal.TraceVerbose("Files " + Properties.Settings.Default.FileCount);
             for (int i = 0; i < 4; i++)
             {
@@ -573,12 +574,12 @@ namespace uBasicApp
                     TraceInternal.TraceVerbose("Load " + file);
                 }
             }
-            Debug.WriteLine("Out LoadFiles()");
+            Debug.WriteLine("Out uBasicUI.LoadFileList()");
         }
 
         private void SaveFileList()
         {
-            Debug.WriteLine("In SaveFileList");
+            Debug.WriteLine("In uBasicUI.SaveFileList()");
             string[] files = _mruMenu.GetFiles();
             Properties.Settings.Default["FileCount"] = files.Length;
             TraceInternal.TraceVerbose("Files=" + files.Length);
@@ -596,7 +597,7 @@ namespace uBasicApp
                     TraceInternal.TraceVerbose("Save " + property + "=");
                 }
             }
-            Debug.WriteLine("Out SaveFiles");
+            Debug.WriteLine("Out uBasicUI.SaveFiles()");
         }
 
         private void ConsolePictureBox_Paint(object sender, PaintEventArgs e)
@@ -692,6 +693,8 @@ namespace uBasicApp
 
         private void SetLimits()
         {
+            Debug.WriteLine("In uBasicUI.SetLimits()");
+
             int hbit = _mtd.Font.Horizontal;
             int vbit = _mtd.Font.Vertical;
             _mtd.Scale = _scale;
@@ -713,6 +716,8 @@ namespace uBasicApp
             this.MaximumSize = new Size(width, height);
 
             this.consolePictureBox.Invalidate();
+
+            Debug.WriteLine("Out uBasicUI.SetLimits()");
         }
 
         private void ConsolePiciureBox_Click(object sender, EventArgs e)
@@ -723,16 +728,22 @@ namespace uBasicApp
 
         private void ActionStopMenuItem_Click(object sender, EventArgs e)
         {
+            Debug.WriteLine("In uBasicUI.ActionStopMenuItem_Click()");
+
             if (_stopped == false)
             {
                 _basic.Stop();
                 _stopped = true;
                 SetExecutionStatus("Stopped");
             }
+
+            Debug.WriteLine("Out uBasicUI.ActionStopMenuItem_Click()");
         }
 
         private void ActionStartMenuItem_Click(object sender, EventArgs e)
         {
+            Debug.WriteLine("In uBasicUI.ActionStartMenuItem_Click()");
+
             if (_stopped == true)
             {
                 _basic.Reset();
@@ -741,11 +752,13 @@ namespace uBasicApp
                 _workerThread = new Thread(new ThreadStart(Run));
                 _workerThread.Start();
             }
+
+            Debug.WriteLine("Out uBasicUI.ActionStartMenuItem_Click()");
         }
 
-        private void saveToolStripMenuItem_Click(object sender, EventArgs e)
+        private void hibernateToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            Debug.WriteLine("In saveToolStripMenuItem_Click()");
+            Debug.WriteLine("In uBasicUI.hibernateToolStripMenuItem_Click()");
 
             try
             {
@@ -806,12 +819,12 @@ namespace uBasicApp
                               MessageBoxIcon.Error);
             }
 
-            Debug.WriteLine("Out saveToolStripMenuItem_Click()");
+            Debug.WriteLine("Out uBasicUI.hibernateToolStripMenuItem_Click()");
         }
 
-        private void loadToolStripMenuItem_Click(object sender, EventArgs e)
+        private void restoreToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            Debug.WriteLine("In loadToolStripMenuItem_Click()");
+            Debug.WriteLine("In uBasicUI.restoreToolStripMenuItem_Click()");
 
             if (_stopped == false)
             {
@@ -900,13 +913,15 @@ namespace uBasicApp
             //                  MessageBoxIcon.Error);
             //}
 
-            Debug.WriteLine("Out loadToolStripMenuItem_Click()");
+            Debug.WriteLine("Out uBasicUI.restoreToolStripMenuItem_Click()");
         }
 
         private void pauseToolStripMenuItem_Click(object sender, EventArgs e)
         {
+            Debug.WriteLine("In uBasicUI.pauseToolStripMenuItem_Click()");
             _paused = true;
             SetExecutionStatus("Paused");
+            Debug.WriteLine("Out uBasicUI.pauseToolStripMenuItem_Click()");
         }
 
         /// <summary>
@@ -987,8 +1002,10 @@ namespace uBasicApp
 
         private void resumeToolStripMenuItem_Click(object sender, EventArgs e)
         {
+            Debug.WriteLine("In uBasicUI.resumeToolStripMenuItem_Click()");
             _paused = false;
             SetExecutionStatus("Running");
+            Debug.WriteLine("Out uBasicUI.resumeToolStripMenuItem_Click()");
         }
     }
 }

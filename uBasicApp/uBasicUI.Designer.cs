@@ -58,6 +58,7 @@ namespace uBasicApp
             executionStatusLabel = new ToolStripStatusLabel();
             consoleMenuStrip.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)consolePictureBox).BeginInit();
+            executionStatusStrip.SuspendLayout();
             SuspendLayout();
             // 
             // consoleMenuStrip
@@ -81,30 +82,30 @@ namespace uBasicApp
             // openFileMenuItem
             // 
             openFileMenuItem.Name = "openFileMenuItem";
-            openFileMenuItem.Size = new Size(359, 44);
+            openFileMenuItem.Size = new Size(263, 44);
             openFileMenuItem.Text = "&Open";
             openFileMenuItem.Click += FileOpenMenuItem_Click;
             // 
             // toolStripSeparator1
             // 
             toolStripSeparator1.Name = "toolStripSeparator1";
-            toolStripSeparator1.Size = new Size(356, 6);
+            toolStripSeparator1.Size = new Size(260, 6);
             // 
             // recentFileToolStripMenuItem
             // 
             recentFileToolStripMenuItem.Name = "recentFileToolStripMenuItem";
-            recentFileToolStripMenuItem.Size = new Size(359, 44);
+            recentFileToolStripMenuItem.Size = new Size(263, 44);
             recentFileToolStripMenuItem.Text = "Recent File";
             // 
             // toolStripSeparator2
             // 
             toolStripSeparator2.Name = "toolStripSeparator2";
-            toolStripSeparator2.Size = new Size(356, 6);
+            toolStripSeparator2.Size = new Size(260, 6);
             // 
             // exitToolStripMenuItem
             // 
             exitToolStripMenuItem.Name = "exitToolStripMenuItem";
-            exitToolStripMenuItem.Size = new Size(359, 44);
+            exitToolStripMenuItem.Size = new Size(263, 44);
             exitToolStripMenuItem.Text = "&Exit";
             exitToolStripMenuItem.Click += FileExitMenuItem_Click;
             // 
@@ -118,49 +119,49 @@ namespace uBasicApp
             // startToolStripMenuItem
             // 
             startToolStripMenuItem.Name = "startToolStripMenuItem";
-            startToolStripMenuItem.Size = new Size(231, 44);
+            startToolStripMenuItem.Size = new Size(359, 44);
             startToolStripMenuItem.Text = "Start";
             startToolStripMenuItem.Click += ActionStartMenuItem_Click;
             // 
             // pauseToolStripMenuItem
             // 
             pauseToolStripMenuItem.Name = "pauseToolStripMenuItem";
-            pauseToolStripMenuItem.Size = new Size(231, 44);
+            pauseToolStripMenuItem.Size = new Size(359, 44);
             pauseToolStripMenuItem.Text = "Pause";
             pauseToolStripMenuItem.Click += pauseToolStripMenuItem_Click;
             // 
             // resumeToolStripMenuItem
             // 
             resumeToolStripMenuItem.Name = "resumeToolStripMenuItem";
-            resumeToolStripMenuItem.Size = new Size(231, 44);
+            resumeToolStripMenuItem.Size = new Size(359, 44);
             resumeToolStripMenuItem.Text = "Resume";
             resumeToolStripMenuItem.Click += resumeToolStripMenuItem_Click;
             // 
             // stopToolStripMenuItem
             // 
             stopToolStripMenuItem.Name = "stopToolStripMenuItem";
-            stopToolStripMenuItem.Size = new Size(231, 44);
+            stopToolStripMenuItem.Size = new Size(359, 44);
             stopToolStripMenuItem.Text = "Stop";
             stopToolStripMenuItem.Click += ActionStopMenuItem_Click;
             // 
             // toolStripSeparator3
             // 
             toolStripSeparator3.Name = "toolStripSeparator3";
-            toolStripSeparator3.Size = new Size(228, 6);
+            toolStripSeparator3.Size = new Size(356, 6);
             // 
             // saveToolStripMenuItem
             // 
             saveToolStripMenuItem.Name = "saveToolStripMenuItem";
-            saveToolStripMenuItem.Size = new Size(231, 44);
-            saveToolStripMenuItem.Text = "Save";
-            saveToolStripMenuItem.Click += saveToolStripMenuItem_Click;
+            saveToolStripMenuItem.Size = new Size(359, 44);
+            saveToolStripMenuItem.Text = "Hibernate";
+            saveToolStripMenuItem.Click += hibernateToolStripMenuItem_Click;
             // 
             // loadToolStripMenuItem
             // 
             loadToolStripMenuItem.Name = "loadToolStripMenuItem";
-            loadToolStripMenuItem.Size = new Size(231, 44);
-            loadToolStripMenuItem.Text = "Load";
-            loadToolStripMenuItem.Click += loadToolStripMenuItem_Click;
+            loadToolStripMenuItem.Size = new Size(359, 44);
+            loadToolStripMenuItem.Text = "Restore";
+            loadToolStripMenuItem.Click += restoreToolStripMenuItem_Click;
             // 
             // formatToolStripMenuItem
             // 
@@ -189,26 +190,26 @@ namespace uBasicApp
             consolePictureBox.Dock = DockStyle.Fill;
             consolePictureBox.Location = new Point(0, 44);
             consolePictureBox.Name = "consolePictureBox";
-            consolePictureBox.Size = new Size(866, 683);
+            consolePictureBox.Size = new Size(866, 641);
             consolePictureBox.TabIndex = 2;
-            consolePictureBox.TabStop = true;
+            consolePictureBox.TabStop = false;
             consolePictureBox.Click += ConsolePiciureBox_Click;
             consolePictureBox.Paint += ConsolePictureBox_Paint;
             consolePictureBox.PreviewKeyDown += ConsolePictureBox_PreviewKeyDown;
             // 
             // executionStatusStrip
             // 
+            executionStatusStrip.ImageScalingSize = new Size(32, 32);
             executionStatusStrip.Items.AddRange(new ToolStripItem[] { executionStatusLabel });
-            executionStatusStrip.Dock = DockStyle.Bottom;
-            executionStatusStrip.Location = new Point(0, 683);
+            executionStatusStrip.Location = new Point(0, 685);
             executionStatusStrip.Name = "executionStatusStrip";
-            executionStatusStrip.Size = new Size(866, 44);
+            executionStatusStrip.Size = new Size(866, 42);
             executionStatusStrip.TabIndex = 3;
             // 
             // executionStatusLabel
             // 
             executionStatusLabel.Name = "executionStatusLabel";
-            executionStatusLabel.Size = new Size(92, 32);
+            executionStatusLabel.Size = new Size(103, 32);
             executionStatusLabel.Text = "Stopped";
             // 
             // uBasicUI
@@ -229,6 +230,8 @@ namespace uBasicApp
             consoleMenuStrip.ResumeLayout(false);
             consoleMenuStrip.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)consolePictureBox).EndInit();
+            executionStatusStrip.ResumeLayout(false);
+            executionStatusStrip.PerformLayout();
             ResumeLayout(false);
             PerformLayout();
 

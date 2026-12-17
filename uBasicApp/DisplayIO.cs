@@ -13,7 +13,6 @@ namespace uBasicApp
         /// </summary>
         public event EventHandler<TextEventArgs> TextReceived;
         public event EventHandler InputRequested;
-        public event EventHandler InputReceived;
 
         /// <summary>
         /// Handles the actual event
@@ -22,6 +21,17 @@ namespace uBasicApp
         protected virtual void OnTextReceived(TextEventArgs e)
         {
             EventHandler<TextEventArgs> handler = TextReceived;
+            if (handler != null)
+                handler(this, e);
+        }
+
+        /// <summary>
+        /// Notifies that there is input required
+        /// </summary>
+        /// <param name="e"></param>
+        protected virtual void OnInputRequested(EventArgs e)
+        {
+            EventHandler handler = InputRequested;
             if (handler != null)
                 handler(this, e);
         }
@@ -139,7 +149,6 @@ namespace uBasicApp
                 {
                     _input = _input + value;
                 }
-                InputReceived?.Invoke(this, EventArgs.Empty);
             }
         }
 
@@ -245,10 +254,14 @@ namespace uBasicApp
             }
         }
 
+        /// <summary>
+        /// Reads the next line of input.
+        /// </summary>
+        /// <returns>The next line from the input buffer.</returns>
         public string In()
         {
             string value = "";
-            InputRequested?.Invoke(this, EventArgs.Empty);
+            OnInputRequested(EventArgs.Empty);
             do
             {
                 lock (_lockObject)

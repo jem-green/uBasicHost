@@ -33,6 +33,7 @@ namespace uBasicLibrary
         #region Events
 
         event EventHandler<TextEventArgs> TextReceived;
+        public event EventHandler InputRequested;
 
         #endregion
     }
